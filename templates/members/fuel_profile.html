@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}Fuel — Settings{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* Fuel design tokens — see templates/members/fuel.html for the full list. */
+  body { background: #FAF6F0; color: #3E3A34; }
+  .m-wrap { max-width: 640px; margin: 0 auto; padding: 1rem 1rem 5rem; }
+  .m-page-title { font-size: 1.35rem; font-weight: 800; color: #211D18; letter-spacing: -.01em; margin-bottom: 1.25rem; }
+  .card { background: #FFFFFF; border: 1px solid #EAE3D8; border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(33,29,24,.06); }
+  .form-grid { display: grid; gap: .7rem; }
+  .form-grid label { font-size: .72rem; font-weight: 700; color: #7A7268; text-transform: uppercase; letter-spacing: .06em; }
+  .form-grid select, .form-grid input[type=number] { width: 100%; box-sizing: border-box; background: #FDFBF8; border: 1px solid #E3DACA; color: #211D18; border-radius: 12px; padding: .6rem .75rem; font-size: .9rem; font-family: inherit; outline: none; }
+  .form-grid select:focus, .form-grid input:focus { border-color: #FF6B35; }
+  .form-grid select option { color: #111; }
+  .submit-btn { background: linear-gradient(135deg, #FF6B35, #E0521E); color: #fff; border: none; border-radius: 12px; padding: .75rem; font-weight: 700; font-size: .95rem; cursor: pointer; width: 100%; }
+  .note { font-size: .85rem; color: #3E3A34; line-height: 1.6; }
+  .note b { color: #211D18; font-variant-numeric: tabular-nums; }
+  .note a { color: #C2410C; font-weight: 700; text-decoration: none; }
+  .back-link { display: inline-block; margin-top: 1rem; font-size: .85rem; color: #C2410C; text-decoration: none; font-weight: 700; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="m-wrap">
+  <div class="m-page-title">Fuel settings</div>
+
+  <div class="card">
+    <form method="post" action="">
+      {% csrf_token %}
+      <div class="form-grid">
+        <div>
+          <label>Goal weight (kg)</label>
+          <input type="number" name="goal_weight_kg" min="20" max="300" step="0.1"
+                 value="{{ profile.goal_weight_kg|default:'' }}" placeholder="e.g. 58" required>
+        </div>
+        <div>
+          <label>Goal direction</label>
+          <select name="goal_direction">
+            <option value="loss" {% if profile.goal_direction == 'loss' %}selected{% endif %}>Lose weight</option>
+            <option value="gain" {% if profile.goal_direction == 'gain' %}selected{% endif %}>Gain weight</option>
+          </select>
+        </div>
+        <button type="submit" class="submit-btn">Save goal</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <p class="note">
+      Your daily targets are calculated from your profile (weight, height, age) —
+      they update automatically when your weight changes.
+      {% if targets %}
+      Right now, for a rest day: <b>{{ targets.calories }} kcal · {{ targets.protein }} g protein · {{ targets.carbs }} g carbs · {{ targets.fat }} g fat</b>
+      (BMR {{ targets.bmr }} kcal).
+      {% else %}
+      Add your height, weight, age and gender in your profile to see your targets.
+      {% endif %}
+      <br><br>
+      Your height, weight and age are edited in <a href="{% url 'members:profile' %}">My profile</a>.
+    </p>
+  </div>
+
+  <a class="back-link" href="{% url 'members:nutrition_log' %}">← Back to Fuel</a>
+</div>
+{% endblock %}

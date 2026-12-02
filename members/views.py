@@ -26,7 +26,7 @@ from .ai import (
 from .models import (
     IndependentMember, MemberProgram, MemberProgramDay, MemberExercise,
     CoachConversation, CoachMessage, NutritionLog, PostureAnalysis,
-    ExerciseDemo, TrainerBilling,
+    ExerciseDemo, TrainerBilling, FuelMeal,
 )
 from . import billing as stripe_billing
 
@@ -126,7 +126,9 @@ def member_register(request):
 
         user = User.objects.create_user(username=username, email=email, password=password1)
         IndependentMember.objects.create(user=user, name=name, email=email)
-        login(request, user)
+        # Two auth backends are configured (ModelBackend + allauth), so the
+        # backend must be named explicitly or login() raises ValueError.
+        login(request, user, backend='django.contrib.auth.backends.ModelBackend')
         return redirect('members:onboarding')
 
     return render(request, 'members/register.html')
@@ -211,10 +213,11 @@ def dashboard(request):
 
     today = date.today()
     today_nutrition = list(NutritionLog.objects.filter(member=member, logged_date=today).order_by('created_at'))
-    total_cal = sum(n.total_calories for n in today_nutrition)
-    today_protein = sum(n.total_protein_g for n in today_nutrition)
-    today_carbs = sum(n.total_carbs_g for n in today_nutrition)
-    today_fat = sum(n.total_fat_g for n in today_nutrition)
+    today_fuel = list(FuelMeal.objects.filter(member=member, date=today))
+    total_cal = sum(n.total_calories for n in today_nutrition) + sum(m.calories for m in today_fuel)
+    today_protein = sum(n.total_protein_g for n in today_nutrition) + sum(m.protein_g for m in today_fuel)
+    today_carbs = sum(n.total_carbs_g for n in today_nutrition) + sum(m.carbs_g for m in today_fuel)
+    today_fat = sum(n.total_fat_g for n in today_nutrition) + sum(m.fat_g for m in today_fuel)
 
     recent_chats = member.conversations.order_by('-updated_at')[:3]
 
@@ -659,99 +662,9 @@ def posture_detail(request, pk):
 
 
 # ---------------------------------------------------------------------------
-# Nutrition Log
+# Nutrition — replaced by Fuel (members/fuel.py + members/fuel_views.py).
+# The old Nutrition Log page is now the Fuel home at the same URL.
 # ---------------------------------------------------------------------------
-
-def _calc_targets(member):
-    """Return daily calorie and macro targets based on member profile."""
-    try:
-        weight = float(member.weight_kg or 0)
-        height = float(member.height_cm or 0)
-        age = member.age or 0
-        if not (weight and height and age):
-            return None
-
-        # Mifflin-St Jeor BMR
-        if member.gender == 'M':
-            bmr = 10 * weight + 6.25 * height - 5 * age + 5
-        else:
-            bmr = 10 * weight + 6.25 * height - 5 * age - 161
-
-        activity_map = {
-            'sedentary': 1.2, 'light': 1.375, 'moderate': 1.55,
-            'active': 1.725, 'very_active': 1.9,
-        }
-        multiplier = activity_map.get(member.activity_level or 'moderate', 1.55)
-        tdee = bmr * multiplier
-
-        # Adjust for goal
-        goals = (member.goals or '').lower()
-        if any(w in goals for w in ('lose', 'loss', 'slim', 'cut', 'deficit')):
-            target_kcal = tdee - 500
-        elif any(w in goals for w in ('gain', 'bulk', 'muscle', 'mass')):
-            target_kcal = tdee + 300
-        else:
-            target_kcal = tdee
-
-        target_kcal = max(1200, round(target_kcal))
-        protein_g = round(weight * 1.8)  # 1.8g/kg
-        fat_g = round(target_kcal * 0.27 / 9)  # 27% from fat
-        carbs_g = round((target_kcal - protein_g * 4 - fat_g * 9) / 4)
-
-        return {
-            'calories': target_kcal,
-            'protein': protein_g,
-            'carbs': max(0, carbs_g),
-            'fat': fat_g,
-        }
-    except Exception:
-        return None
-
-
-@member_required
-def nutrition_log(request):
-    member = request.user.member
-    today = date.today()
-    selected_date = request.GET.get('date', str(today))
-    try:
-        selected_date = date.fromisoformat(selected_date)
-    except ValueError:
-        selected_date = today
-
-    logs = NutritionLog.objects.filter(member=member, logged_date=selected_date).order_by('created_at')
-    totals = {
-        'calories': sum(l.total_calories for l in logs),
-        'protein': sum(l.total_protein_g for l in logs),
-        'carbs': sum(l.total_carbs_g for l in logs),
-        'fat': sum(l.total_fat_g for l in logs),
-    }
-    # Last 7 days for chart
-    week = []
-    for i in range(6, -1, -1):
-        d = today - timedelta(days=i)
-        day_logs = NutritionLog.objects.filter(member=member, logged_date=d)
-        week.append({'date': str(d), 'calories': sum(l.total_calories for l in day_logs)})
-
-    # Previous-day suggestions: last unique logs from before selected_date
-    suggestions = []
-    if selected_date == today:
-        prev_logs = (
-            NutritionLog.objects
-            .filter(member=member, logged_date__lt=today)
-            .order_by('-logged_date', '-created_at')[:5]
-        )
-        suggestions = list(prev_logs)
-
-    return render(request, 'members/nutrition.html', {
-        'member': member,
-        'logs': logs,
-        'totals': totals,
-        'targets': _calc_targets(member),
-        'selected_date': selected_date,
-        'today': today,
-        'week': json.dumps(week),
-        'suggestions': suggestions,
-    })
 
 
 @member_required

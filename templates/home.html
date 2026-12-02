@@ -269,6 +269,23 @@
       <a href="/login/" class="card-btn secondary">Trainer Login</a>
     </div>
 
+    <div class="user-card">
+      <span class="badge badge-new">New · Nutrition</span>
+      <h3>Fuel App</h3>
+      <p>Track protein, calories and weight — daily targets for rest, gym and soccer days, barcode scan, cheat meal and streaks.</p>
+      <ul class="feat-list">
+        <li>Daily targets by day type</li>
+        <li>Protein ring + smart tips</li>
+        <li>Barcode scan with Nutri-Score</li>
+        <li>Weight trend, points &amp; streaks</li>
+      </ul>
+      {% if user.is_authenticated and user.member %}
+      <a href="/members/nutrition/" class="card-btn primary">Open Fuel App</a>
+      {% else %}
+      <a href="/members/register/" class="card-btn primary">Start Free — Fuel Included</a>
+      {% endif %}
+    </div>
+
   </div>
 </div>
 

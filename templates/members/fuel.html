@@ -1,0 +1,605 @@
+{% extends 'base.html' %}
+{% block title %}Fuel — Nutrition{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* ============================================================
+     FUEL DESIGN TOKENS — light wellness, professional standard
+     ------------------------------------------------------------
+     Direction: keeps the Muse Fuel light palette (cream, white,
+     fresh green, terracotta) but rebuilt as one coherent system.
+     Fuel is deliberately the LIGHT surface inside GYMprogrm: the
+     member area is dark/energetic (#0f1119), nutrition is fresh
+     and appetite-friendly. One palette, one spacing scale, one
+     type scale — no ad-hoc colours anywhere below.
+     ------------------------------------------------------------
+     --fuel-bg      #FAF6F0  warm cream page background
+     --fuel-card    #FFFFFF  cards, 1px #EAE3D8 border, soft shadow
+     --fuel-ink     #211D18  headings (warm near-black)
+     --fuel-body    #3E3A34  body text
+     --fuel-muted   #7A7268  secondary text — 4.9:1 on white
+     --fuel-accent  #FF6B35  GYMprogrm orange — FILLS & GRAPHICS ONLY
+                              (2.9:1 on white: never used for text)
+     --fuel-accent-tx #C2410C dark terracotta — accent TEXT (4.6:1)
+     --fuel-green   #2E7D32  protein / success text (4.7:1)
+     --fuel-green-bg #E6F4EA green tint (badges, success banners)
+     --fuel-sand    #F3EDE3  tracks, chips, segmented control
+     --fuel-peach   #FFF1E8  highlight tint (tips, milestone)
+     --fuel-line    #EFE9DD  hairlines between rows
+     --fuel-danger  #B3261E  delete / warning text
+     Spacing scale: 4 / 8 / 12 / 16 / 24 px. Radius: 16 cards,
+     12 inputs, 999 pills. Type: site system stack; numbers use
+     tabular-nums so kcal/protein figures never jitter.
+     ============================================================ */
+  :root {
+    --fuel-bg: #FAF6F0;
+    --fuel-card: #FFFFFF;
+    --fuel-line: #EFE9DD;
+    --fuel-border: #EAE3D8;
+    --fuel-ink: #211D18;
+    --fuel-body: #3E3A34;
+    --fuel-muted: #7A7268;
+    --fuel-accent: #FF6B35;
+    --fuel-accent-tx: #C2410C;
+    --fuel-green: #2E7D32;
+    --fuel-green-bg: #E6F4EA;
+    --fuel-green-line: #BFDCC6;
+    --fuel-sand: #F3EDE3;
+    --fuel-peach: #FFF1E8;
+    --fuel-peach-line: #F5C9A8;
+    --fuel-danger: #B3261E;
+    --fuel-amber: #D97706;
+    --fuel-taupe: #A1887F;
+  }
+  body { background: var(--fuel-bg); color: var(--fuel-body); }
+  .m-wrap { max-width: 640px; margin: 0 auto; padding: 1rem 1rem 5rem; }
+  .m-page-title { font-size: 1.35rem; font-weight: 800; color: var(--fuel-ink); letter-spacing: -.01em; }
+  .m-goal-line { font-size: .82rem; color: var(--fuel-muted); margin-top: .25rem; }
+  .m-goal-line b { color: var(--fuel-ink); }
+
+  /* Header row: title + streak chip */
+  .m-header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+  .streak-chip { background: var(--fuel-peach); border: 1px solid var(--fuel-peach-line); color: var(--fuel-accent-tx); font-size: .8rem; font-weight: 700; padding: .35rem .7rem; border-radius: 999px; white-space: nowrap; }
+  .points-line { font-size: .82rem; color: var(--fuel-muted); margin-top: .35rem; }
+  .points-line b { color: var(--fuel-ink); }
+
+  /* Date navigation */
+  .date-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; }
+  .date-nav a { color: var(--fuel-accent-tx); text-decoration: none; font-weight: 700; font-size: .85rem; }
+  .date-nav .date-label { font-weight: 800; color: var(--fuel-ink); font-size: .95rem; }
+  .date-nav .today-link { font-size: .8rem; }
+
+  /* Cards */
+  .card { background: var(--fuel-card); border: 1px solid var(--fuel-border); border-radius: 16px; padding: 1.25rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(33,29,24,.06); }
+  .section-label { font-size: .72rem; font-weight: 700; color: var(--fuel-muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: .65rem; }
+
+  /* Milestone celebration — bright but non-blocking */
+  .milestone-card { background: var(--fuel-peach); border: 1px solid var(--fuel-peach-line); border-radius: 16px; padding: 1rem 1.25rem; margin-bottom: 1rem; display: flex; gap: .85rem; align-items: flex-start; box-shadow: 0 1px 3px rgba(33,29,24,.06); }
+  .milestone-card .m-icon { font-size: 1.4rem; line-height: 1.2; }
+  .milestone-card .m-text { flex: 1; font-weight: 700; color: var(--fuel-ink); font-size: .95rem; line-height: 1.45; }
+  .milestone-card .m-dismiss { background: none; border: none; color: var(--fuel-muted); font-size: 1.1rem; cursor: pointer; padding: 0 .1rem; line-height: 1; }
+
+  /* Weight chart (top of the page) */
+  .chart { display: flex; align-items: flex-end; gap: 4px; height: 110px; margin-top: .5rem; }
+  .chart-bar-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+  .chart-bar { width: 100%; max-width: 26px; background: var(--fuel-accent); border-radius: 5px 5px 0 0; min-height: 3px; }
+  .chart-bar.today { background: var(--fuel-green); }
+  .chart-label { font-size: .6rem; color: var(--fuel-muted); margin-top: 4px; white-space: nowrap; }
+  .chart-empty { color: var(--fuel-muted); font-size: .85rem; padding: 1rem 0; text-align: center; }
+
+  /* Day-type segmented control */
+  .daytype-row { display: flex; gap: 0; background: var(--fuel-sand); border-radius: 12px; padding: 4px; margin-bottom: 1rem; }
+  .daytype-btn { flex: 1; border: none; background: transparent; color: var(--fuel-muted); font-weight: 700; font-size: .85rem; padding: .55rem .25rem; border-radius: 9px; cursor: pointer; font-family: inherit; }
+  .daytype-btn.active { background: var(--fuel-card); color: var(--fuel-accent-tx); box-shadow: 0 1px 3px rgba(33,29,24,.12); }
+
+  /* Targets: protein ring + macro bars */
+  .targets-grid { display: flex; gap: 1.25rem; align-items: center; }
+  .ring-wrap { text-align: center; flex-shrink: 0; }
+  .ring-num { font-size: 1.05rem; font-weight: 800; color: var(--fuel-ink); font-variant-numeric: tabular-nums; }
+  .ring-sub { font-size: .68rem; color: var(--fuel-muted); }
+  .macro-col { flex: 1; display: grid; gap: .55rem; }
+  .macro-row { font-size: .82rem; color: var(--fuel-body); }
+  .macro-row .m-top { display: flex; justify-content: space-between; margin-bottom: .2rem; }
+  .macro-row .m-top b { color: var(--fuel-ink); font-variant-numeric: tabular-nums; }
+  .macro-row .m-top .m-goal { color: var(--fuel-muted); }
+  .macro-bar { height: 7px; background: var(--fuel-sand); border-radius: 99px; overflow: hidden; }
+  .macro-fill { height: 100%; border-radius: 99px; }
+
+  /* Tips */
+  .tips-box { background: var(--fuel-peach); border-radius: 12px; padding: .85rem 1rem; margin-top: 1rem; font-size: .85rem; line-height: 1.55; color: var(--fuel-body); }
+  .tips-box b { color: var(--fuel-ink); }
+
+  /* Cheat banner */
+  .cheat-banner { background: var(--fuel-green-bg); border: 1px solid var(--fuel-green-line); color: var(--fuel-green); border-radius: 12px; padding: .7rem 1rem; font-size: .85rem; font-weight: 600; margin-bottom: 1rem; }
+
+  /* Add-meal form */
+  .form-grid { display: grid; gap: .7rem; }
+  .form-grid label { font-size: .72rem; font-weight: 700; color: var(--fuel-muted); text-transform: uppercase; letter-spacing: .06em; }
+  .form-grid select, .form-grid input[type=text], .form-grid input[type=number], .form-grid input[type=date] { width: 100%; box-sizing: border-box; background: #FDFBF8; border: 1px solid #E3DACA; color: var(--fuel-ink); border-radius: 12px; padding: .6rem .75rem; font-size: .9rem; font-family: inherit; outline: none; }
+  .form-grid select:focus, .form-grid input:focus { border-color: var(--fuel-accent); }
+  .form-grid select option { color: #111; }
+  .submit-btn { background: linear-gradient(135deg, var(--fuel-accent), #E0521E); color: #fff; border: none; border-radius: 12px; padding: .75rem; font-weight: 700; font-size: .95rem; cursor: pointer; width: 100%; }
+  .secondary-btn { background: var(--fuel-card); color: var(--fuel-accent-tx); border: 1px solid var(--fuel-peach-line); border-radius: 12px; padding: .6rem .9rem; font-weight: 700; font-size: .85rem; cursor: pointer; width: 100%; font-family: inherit; }
+  .tab-row { display: flex; gap: .4rem; margin-bottom: .8rem; }
+  .tab-btn { flex: 1; background: var(--fuel-sand); border: none; color: var(--fuel-muted); border-radius: 9px; padding: .5rem .25rem; font-size: .8rem; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .tab-btn.active { background: var(--fuel-card); color: var(--fuel-accent-tx); box-shadow: 0 1px 3px rgba(33,29,24,.12); }
+  .form-section { display: none; }
+  .form-section.active { display: block; }
+  .checkbox-row { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: var(--fuel-body); }
+  .checkbox-row input { width: 18px; height: 18px; accent-color: var(--fuel-accent); }
+  .barcode-result { background: var(--fuel-green-bg); border: 1px solid var(--fuel-green-line); border-radius: 12px; padding: .75rem .9rem; margin-top: .6rem; font-size: .85rem; line-height: 1.5; color: var(--fuel-body); display: none; }
+  .barcode-result .nutri-badge { display: inline-block; font-weight: 800; font-size: 1rem; color: #fff; border-radius: 8px; padding: .1rem .55rem; margin-right: .4rem; }
+  .barcode-error { background: #FDECEA; border: 1px solid #F5C6C2; color: var(--fuel-danger); border-radius: 12px; padding: .75rem .9rem; margin-top: .6rem; font-size: .85rem; display: none; }
+  .photo-input { font-size: .82rem; color: var(--fuel-muted); }
+
+  /* Meals by slot */
+  .meal-slot { margin-bottom: 1.25rem; }
+  .meal-row { display: flex; gap: .75rem; align-items: flex-start; background: var(--fuel-card); border: 1px solid var(--fuel-border); border-radius: 12px; padding: .75rem .95rem; margin-bottom: .5rem; }
+  .meal-info { flex: 1; min-width: 0; }
+  .meal-name { font-size: .9rem; font-weight: 700; color: var(--fuel-ink); }
+  .meal-meta { font-size: .75rem; color: var(--fuel-muted); margin-top: .15rem; font-variant-numeric: tabular-nums; }
+  .meal-kcal { font-size: .9rem; font-weight: 800; color: var(--fuel-accent-tx); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .meal-photo { width: 52px; height: 52px; object-fit: cover; border-radius: 9px; flex-shrink: 0; }
+  .meal-del { background: none; border: none; color: var(--fuel-danger); font-size: 1.05rem; cursor: pointer; padding: 0 .1rem; line-height: 1.2; }
+  .cheat-tag { display: inline-block; font-size: .65rem; font-weight: 700; background: var(--fuel-green-bg); border: 1px solid var(--fuel-green-line); color: var(--fuel-green); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; }
+  .shake-tag { display: inline-block; font-size: .65rem; font-weight: 700; background: var(--fuel-peach); border: 1px solid var(--fuel-peach-line); color: var(--fuel-accent-tx); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; }
+  .alex-tag { display: inline-block; font-size: .65rem; font-weight: 700; background: var(--fuel-sand); color: var(--fuel-muted); border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; }
+  .empty-slot { font-size: .82rem; color: var(--fuel-muted); padding: .4rem 0; }
+
+  /* Coach note */
+  .coach-card { background: var(--fuel-card); border: 1px solid var(--fuel-border); border-left: 4px solid var(--fuel-accent); border-radius: 16px; padding: 1.1rem 1.25rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(33,29,24,.06); }
+  .coach-card .coach-title { font-size: .72rem; font-weight: 700; color: var(--fuel-muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: .45rem; }
+  .coach-card p { font-size: .9rem; line-height: 1.6; color: var(--fuel-body); margin: 0; }
+
+  /* Weight form + reminder */
+  .weight-reminder { text-align: center; font-size: .83rem; color: var(--fuel-muted); padding: .5rem 0 0; }
+
+  /* Footer links */
+  .page-links { display: flex; gap: 1rem; justify-content: center; margin-top: 1.25rem; }
+  .page-links a { font-size: .85rem; color: var(--fuel-accent-tx); text-decoration: none; font-weight: 700; }
+
+  /* Django messages */
+  .flash { border-radius: 12px; padding: .7rem 1rem; font-size: .85rem; font-weight: 600; margin-bottom: 1rem; }
+  .flash.success { background: var(--fuel-green-bg); border: 1px solid var(--fuel-green-line); color: var(--fuel-green); }
+  .flash.error { background: #FDECEA; border: 1px solid #F5C6C2; color: var(--fuel-danger); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="m-wrap">
+  {% if messages %}
+    {% for message in messages %}
+    <div class="flash {{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <div class="m-header">
+    <div>
+      <div class="m-page-title">Fuel</div>
+      <div class="m-goal-line">
+        {% if profile and profile.goal_weight_kg %}
+          Goal: <b>{{ profile.goal_weight_kg }} kg</b>
+          {% if current_weight %} · Now: <b>{{ current_weight }} kg</b>{% endif %}
+        {% else %}
+          Set your goal weight in <a href="{% url 'members:fuel_profile' %}" style="color:var(--fuel-accent-tx);">Fuel settings</a>
+        {% endif %}
+      </div>
+      <div class="points-line"><b>{{ points_today }} pts</b> today · {{ total_points }} pts this week</div>
+    </div>
+    {% if streak_days > 0 %}
+    <div class="streak-chip">{{ streak_days }}-day streak</div>
+    {% endif %}
+  </div>
+
+  <div class="date-nav">
+    <a href="?date={{ prev_date }}">← Prev</a>
+    <span class="date-label">{{ selected_date|date:"l, M j" }}</span>
+    {% if is_today %}
+    <span class="date-label" style="font-weight:600; color:var(--fuel-muted); font-size:.85rem;">Today</span>
+    {% else %}
+    <a href="?date={{ today }}" class="today-link">Today →</a>
+    {% endif %}
+    <a href="?date={{ next_date }}">Next →</a>
+  </div>
+
+  {% for m in milestones %}
+  <div class="milestone-card">
+    <div class="m-icon">🎉</div>
+    <div class="m-text">{{ m.text }}</div>
+    <form method="post" action="{% url 'members:fuel_dismiss_milestone' m.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="m-dismiss" aria-label="Dismiss">×</button>
+    </form>
+  </div>
+  {% endfor %}
+
+  <!-- Weight trend chart — top of the page -->
+  <div class="card">
+    <div class="section-label">Weight trend · last 14 days</div>
+    {% if weight_chart %}
+    <div class="chart">
+      {% for point in weight_chart %}
+      <div class="chart-bar-wrap">
+        <div class="chart-bar {% if point.is_today %}today{% endif %}" style="height: {{ point.height_pct }}%;" title="{{ point.weight }} kg"></div>
+        <div class="chart-label">{{ point.label }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="chart-empty">No weight entries yet — log your first one below.</div>
+    {% endif %}
+  </div>
+
+  <!-- Day type -->
+  <form method="post" action="">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="set_day_type">
+    <input type="hidden" name="date" value="{{ selected_date }}">
+    <div class="daytype-row">
+      {% for value, label in day_types %}
+      <button type="submit" name="day_type" value="{{ value }}"
+              class="daytype-btn {% if day_type == value %}active{% endif %}">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </form>
+
+  <!-- Targets: protein ring + macros -->
+  <div class="card">
+    <div class="section-label">Today's targets · {{ day_type_label }}</div>
+    <div class="targets-grid">
+      <div class="ring-wrap">
+        <svg width="130" height="130" viewBox="0 0 130 130" role="img" aria-label="Protein {{ protein_eaten|floatformat:0 }} of {{ targets.protein }} grams">
+          <circle cx="65" cy="65" r="54" fill="none" stroke="#F3EDE3" stroke-width="11"/>
+          <circle cx="65" cy="65" r="54" fill="none" stroke="#FF6B35" stroke-width="11" stroke-linecap="round"
+                  stroke-dasharray="339.3" stroke-dashoffset="339.3" data-pct="{{ protein_pct }}"
+                  transform="rotate(-90 65 65)"/>
+          <text x="65" y="62" text-anchor="middle" font-size="21" font-weight="800" fill="#211D18">{{ protein_eaten|floatformat:0 }}g</text>
+          <text x="65" y="82" text-anchor="middle" font-size="11" fill="#7A7268">of {{ targets.protein }}g protein</text>
+        </svg>
+        <div class="ring-sub">{{ protein_remaining|floatformat:0 }}g left</div>
+      </div>
+      <div class="macro-col">
+        <div class="macro-row">
+          <div class="m-top"><span>Calories</span><span><b>{{ totals.calories|floatformat:0 }}</b> <span class="m-goal">/ {{ targets.calories }} kcal</span></span></div>
+          <div class="macro-bar"><div class="macro-fill" style="width: {{ calories_pct }}%; background: #FF6B35;"></div></div>
+        </div>
+        <div class="macro-row">
+          <div class="m-top"><span>Protein</span><span><b>{{ protein_eaten|floatformat:0 }}</b> <span class="m-goal">/ {{ targets.protein }} g</span></span></div>
+          <div class="macro-bar"><div class="macro-fill" style="width: {{ protein_pct }}%; background: #2E7D32;"></div></div>
+        </div>
+        <div class="macro-row">
+          <div class="m-top"><span>Carbs</span><span><b>{{ totals.carbs|floatformat:0 }}</b> <span class="m-goal">/ {{ targets.carbs }} g</span></span></div>
+          <div class="macro-bar"><div class="macro-fill" style="width: {{ carbs_pct }}%; background: #D97706;"></div></div>
+        </div>
+        <div class="macro-row">
+          <div class="m-top"><span>Fat</span><span><b>{{ totals.fat|floatformat:0 }}</b> <span class="m-goal">/ {{ targets.fat }} g</span></span></div>
+          <div class="macro-bar"><div class="macro-fill" style="width: {{ fat_pct }}%; background: #A1887F;"></div></div>
+        </div>
+      </div>
+    </div>
+    {% if tips %}
+    <div class="tips-box">
+      <b>Tip:</b> {{ tips }}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if cheat_used_this_week %}
+  <div class="cheat-banner">✓ Cheat meal used this week — your next one is {{ next_cheat_monday|date:"M j" }}.</div>
+  {% endif %}
+
+  <!-- Add a meal -->
+  <div class="card">
+    <div class="section-label">Add a meal</div>
+    <form method="post" action="{% url 'members:fuel_add_meal' %}" enctype="multipart/form-data" id="meal-form">
+      {% csrf_token %}
+      <input type="hidden" name="date" value="{{ selected_date }}">
+      <input type="hidden" name="source" id="meal-source" value="food_table">
+      <div class="form-grid">
+        <div>
+          <label>Meal</label>
+          <select name="meal_type">
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+            <option value="snack">Snack</option>
+          </select>
+        </div>
+
+        <div class="tab-row">
+          <button type="button" class="tab-btn active" data-tab="food_table">Food table</button>
+          <button type="button" class="tab-btn" data-tab="manual">Manual</button>
+          <button type="button" class="tab-btn" data-tab="barcode">Barcode</button>
+        </div>
+
+        <!-- Food table -->
+        <div class="form-section active" id="tab-food_table">
+          <div class="form-grid">
+            <div>
+              <label>Food</label>
+              <select name="food_id" id="food-select">
+                {% for food in food_items %}
+                <option value="{{ food.id }}">{{ food.name }} — {{ food.calories_100g|floatformat:0 }} kcal / 100 g</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label>Portion (grams)</label>
+              <input type="number" name="grams" min="1" max="2000" step="1" placeholder="e.g. 150">
+            </div>
+          </div>
+        </div>
+
+        <!-- Manual entry -->
+        <div class="form-section" id="tab-manual">
+          <div class="form-grid">
+            <div>
+              <label>Food name</label>
+              <input type="text" name="name" placeholder="e.g. Pasta with chicken">
+            </div>
+            <div>
+              <label>Calories (kcal)</label>
+              <input type="number" name="calories" min="0" step="1" placeholder="e.g. 450">
+            </div>
+            <div>
+              <label>Protein (g)</label>
+              <input type="number" name="protein" min="0" step="0.1" placeholder="e.g. 30">
+            </div>
+            <div>
+              <label>Carbs (g)</label>
+              <input type="number" name="carbs" min="0" step="0.1" placeholder="e.g. 50">
+            </div>
+            <div>
+              <label>Fat (g)</label>
+              <input type="number" name="fat" min="0" step="0.1" placeholder="e.g. 12">
+            </div>
+          </div>
+        </div>
+
+        <!-- Barcode -->
+        <div class="form-section" id="tab-barcode">
+          <div class="form-grid">
+            <div>
+              <label>Barcode</label>
+              <input type="text" name="barcode" id="barcode-input" inputmode="numeric" placeholder="e.g. 3017620422003">
+            </div>
+            <button type="button" class="secondary-btn" id="barcode-lookup-btn">Look up product</button>
+            <button type="button" class="secondary-btn" id="barcode-scan-btn" style="display:none;">Scan with camera</button>
+            <div id="barcode-preview" style="display:none; margin-top:.6rem;">
+              <video id="barcode-video" playsinline muted style="width:100%; border-radius:12px; background:#000;"></video>
+              <div style="font-size:.8rem; color:var(--fuel-muted); margin-top:.35rem;">Point the camera at the barcode.</div>
+            </div>
+            <div class="barcode-result" id="barcode-result"></div>
+            <div class="barcode-error" id="barcode-error"></div>
+          </div>
+          <input type="hidden" name="barcode_name" id="barcode-name">
+          <input type="hidden" name="barcode_calories" id="barcode-cal">
+          <input type="hidden" name="barcode_protein" id="barcode-pro">
+          <input type="hidden" name="barcode_carbs" id="barcode-carb">
+          <input type="hidden" name="barcode_fat" id="barcode-fat">
+        </div>
+
+        <div>
+          <label>Photo (optional)</label>
+          <input type="file" name="photo" accept="image/*" class="photo-input">
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" name="is_cheat" value="1">
+          Cheat meal (one per week)
+        </label>
+
+        <button type="submit" class="submit-btn">Add meal · +10 pts</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Meals by slot -->
+  {% for label, meals in meals_by_type %}
+  <div class="meal-slot">
+    <div class="section-label">{{ label }}</div>
+    {% if meals %}
+      {% for m in meals %}
+      <div class="meal-row">
+        {% if m.photo %}
+        <img src="{{ m.photo.url }}" alt="" class="meal-photo">
+        {% endif %}
+        <div class="meal-info">
+          <div class="meal-name">{{ m.food_name }}
+            {% if m.is_cheat %}<span class="cheat-tag">CHEAT MEAL</span>{% endif %}
+            {% if m.is_shake %}<span class="shake-tag">SHAKE</span>{% endif %}
+          </div>
+          <div class="meal-meta">
+            {{ m.protein_g|floatformat:0 }}g protein · {{ m.carbs_g|floatformat:0 }}g carbs · {{ m.fat_g|floatformat:0 }}g fat
+            {% if m.grams %} · {{ m.grams|floatformat:0 }}g{% endif %}
+          </div>
+        </div>
+        <div class="meal-kcal">{{ m.calories|floatformat:0 }} kcal</div>
+        <form method="post" action="{% url 'members:fuel_delete_meal' m.id %}">
+          {% csrf_token %}
+          <button type="submit" class="meal-del" aria-label="Delete meal">×</button>
+        </form>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty-slot">Nothing logged yet.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% if alex_meals %}
+  <div class="meal-slot">
+    <div class="section-label">Logged with Coach Alex</div>
+    {% for n in alex_meals %}
+    <div class="meal-row">
+      <div class="meal-info">
+        <div class="meal-name">{{ n.raw_input|truncatechars:80 }}<span class="alex-tag">ALEX</span></div>
+        <div class="meal-meta">{{ n.total_protein_g|floatformat:0 }}g protein · {{ n.total_carbs_g|floatformat:0 }}g carbs · {{ n.total_fat_g|floatformat:0 }}g fat</div>
+      </div>
+      <div class="meal-kcal">{{ n.total_calories|floatformat:0 }} kcal</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if coach_note %}
+  <div class="coach-card">
+    <div class="coach-title">Your week so far</div>
+    <p>{{ coach_note }}</p>
+  </div>
+  {% endif %}
+
+  <!-- Weight -->
+  <div class="card">
+    <div class="section-label">Weight</div>
+    <form method="post" action="{% url 'members:fuel_add_weight' %}">
+      {% csrf_token %}
+      <input type="hidden" name="date" value="{{ selected_date }}">
+      <div class="form-grid">
+        <div>
+          <label>Today's weight (kg)</label>
+          <input type="number" name="weight_kg" min="20" max="300" step="0.1"
+                 placeholder="e.g. 61.5" value="{{ today_weight|default:'' }}">
+        </div>
+        <button type="submit" class="submit-btn">Save weight · +10 pts</button>
+      </div>
+    </form>
+    {% if not today_weight %}
+    <div class="weight-reminder">A quick weigh-in keeps your trend and targets accurate.</div>
+    {% endif %}
+  </div>
+
+  <div class="page-links">
+    <a href="{% url 'members:fuel_history' %}">History</a>
+    <a href="{% url 'members:fuel_profile' %}">Fuel settings</a>
+    <a href="{% url 'members:profile' %}">My profile</a>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function() {
+  // Protein ring: animate from empty to the day's percentage.
+  var ring = document.querySelector('[data-pct]');
+  if (ring) {
+    var pct = Math.min(100, Math.max(0, parseFloat(ring.getAttribute('data-pct')) || 0));
+    requestAnimationFrame(function() {
+      ring.style.transition = 'stroke-dashoffset .6s ease';
+      ring.style.strokeDashoffset = (339.3 * (1 - pct / 100)).toFixed(1);
+    });
+  }
+
+  // Add-meal tabs: food table / manual / barcode.
+  var tabs = document.querySelectorAll('.tab-btn');
+  var source = document.getElementById('meal-source');
+  tabs.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      tabs.forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      document.querySelectorAll('.form-section').forEach(function(s) { s.classList.remove('active'); });
+      document.getElementById('tab-' + btn.getAttribute('data-tab')).classList.add('active');
+      source.value = btn.getAttribute('data-tab');
+    });
+  });
+
+  // Barcode lookup (Open Food Facts) + optional camera scan.
+  var lookupBtn = document.getElementById('barcode-lookup-btn');
+  var scanBtn = document.getElementById('barcode-scan-btn');
+  var codeInput = document.getElementById('barcode-input');
+  var resultBox = document.getElementById('barcode-result');
+  var errorBox = document.getElementById('barcode-error');
+  var colors = {A: '#2E7D32', B: '#7CB342', C: '#F9A825', D: '#EF6C00', E: '#C62828'};
+
+  function lookupBarcode(code) {
+    resultBox.style.display = 'none';
+    errorBox.style.display = 'none';
+    fetch('{% url "members:fuel_barcode_lookup" %}?code=' + encodeURIComponent(code))
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        if (!data.found) {
+          errorBox.textContent = data.error || 'Product not found. Enter it manually.';
+          errorBox.style.display = 'block';
+          return;
+        }
+        var badge = data.nutriscore && colors[data.nutriscore]
+          ? '<span class="nutri-badge" style="background:' + colors[data.nutriscore] + ';">' + data.nutriscore + '</span>'
+          : '';
+        resultBox.innerHTML = badge + '<b>' + data.name + '</b><br>' +
+          data.verdict + '<br>' +
+          '<span style="color:var(--fuel-muted);">' + data.calories + ' kcal · ' +
+          data.protein + 'g protein · ' + data.carbs + 'g carbs · ' + data.fat + 'g fat per 100 g</span>';
+        resultBox.style.display = 'block';
+        document.getElementById('barcode-name').value = data.name;
+        document.getElementById('barcode-cal').value = data.calories;
+        document.getElementById('barcode-pro').value = data.protein;
+        document.getElementById('barcode-carb').value = data.carbs;
+        document.getElementById('barcode-fat').value = data.fat;
+        source.value = 'barcode';
+      })
+      .catch(function() {
+        errorBox.textContent = 'Could not reach the product database. Check your connection or enter it manually.';
+        errorBox.style.display = 'block';
+      });
+  }
+
+  if (lookupBtn) {
+    lookupBtn.addEventListener('click', function() {
+      var code = (codeInput.value || '').trim();
+      if (!code) { errorBox.textContent = 'Enter a barcode first.'; errorBox.style.display = 'block'; return; }
+      lookupBarcode(code);
+    });
+  }
+  // Camera barcode scan (BarcodeDetector; falls back to typing the number).
+  if (scanBtn && 'BarcodeDetector' in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    scanBtn.style.display = 'block';
+    var preview = document.getElementById('barcode-preview');
+    var video = document.getElementById('barcode-video');
+    var stream = null, detector = null, scanning = false;
+
+    function stopScan() {
+      scanning = false;
+      if (stream) { stream.getTracks().forEach(function(t) { t.stop(); }); stream = null; }
+      preview.style.display = 'none';
+      scanBtn.textContent = 'Scan with camera';
+    }
+
+    scanBtn.addEventListener('click', function() {
+      if (scanning) { stopScan(); return; }
+      errorBox.style.display = 'none';
+      detector = new BarcodeDetector({formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39']});
+      navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}})
+        .then(function(s) {
+          stream = s;
+          video.srcObject = stream;
+          return video.play();
+        })
+        .then(function() {
+          scanning = true;
+          preview.style.display = 'block';
+          scanBtn.textContent = 'Stop scanning';
+          var tick = function() {
+            if (!scanning) return;
+            detector.detect(video).then(function(codes) {
+              if (!scanning) return;
+              if (codes.length) {
+                var code = codes[0].rawValue;
+                codeInput.value = code;
+                stopScan();
+                lookupBarcode(code);
+              } else {
+                requestAnimationFrame(tick);
+              }
+            }).catch(function() { requestAnimationFrame(tick); });
+          };
+          tick();
+        })
+        .catch(function() {
+          errorBox.textContent = 'Camera is not available. Type the barcode number instead.';
+          errorBox.style.display = 'block';
+        });
+    });
+  }
+})();
+</script>
+{% endblock %}

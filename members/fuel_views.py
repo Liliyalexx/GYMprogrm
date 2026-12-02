@@ -1,0 +1,392 @@
+"""Fuel nutrition tracker — views.
+
+Fuel is the rebuilt nutrition page for members (Bella). It lives at the same
+URL as the old Nutrition Log (/members/nutrition/, url name
+'members:nutrition_log') so the bottom-nav Nutrition tab and the dashboard
+"Log Food" card keep working. The old NutritionLog rows (Alex chat logging)
+are still counted in the day totals and shown on the page.
+"""
+
+import json
+from datetime import date, timedelta
+
+from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from .fuel import (
+    DAY_TYPE_LABELS, cheat_status, check_milestones, day_totals, day_type_for,
+    fuel_targets, get_fuel_profile, lookup_barcode, milestone_text,
+    points_and_streak, week_bounds, weekly_coach_note,
+)
+from .models import FoodItem, FuelDay, FuelMeal, FuelMilestone, FuelWeight, NutritionLog
+from .views import member_required
+
+
+def _parse_float(value, default=0.0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _tips_for(member, totals, targets, meals):
+    """End-of-day tips: shake (only if none today), egg whites, carbs."""
+    tips = []
+    if not targets:
+        return tips
+    protein_left = targets['protein'] - totals['protein']
+    had_shake = any(m.is_shake for m in meals)
+    if protein_left > 0:
+        if not had_shake:
+            tips.append(
+                'You still need %s g of protein today — a protein shake is the '
+                'fastest way to close the gap.' % ('%g' % round(protein_left)))
+        tips.append(
+            'A couple of egg whites add about 7 g of protein with almost no calories.')
+    if totals['carbs'] < targets['carbs']:
+        tips.append(
+            'You are a bit short on carbs today — a banana or a slice of bread '
+            'will help, especially on training days.')
+    if not tips:
+        tips.append('Protein goal reached for today — great job!')
+    return tips
+
+
+def _weight_chart(member):
+    """Last 14 weight entries as chart bars (oldest first).
+
+    Bars carry the keys the Fuel template renders: height_pct, is_today,
+    label, weight.
+    """
+    today = date.today()
+    entries = list(FuelWeight.objects.filter(member=member).order_by('date'))
+    entries = entries[-14:]
+    if not entries:
+        return [], None
+    weights = [float(e.weight_kg) for e in entries]
+    low, high = min(weights), max(weights)
+    span = (high - low) or 1
+    bars = [{
+        'label': e.date.strftime('%b %d'),
+        'weight': float(e.weight_kg),
+        'height_pct': round(15 + 85 * (float(e.weight_kg) - low) / span),
+        'is_today': e.date == today,
+    } for e in entries]
+    return bars, entries[-1]
+
+
+@member_required
+def fuel_home(request):
+    member = request.user.member
+    profile = get_fuel_profile(member)
+    today = date.today()
+
+    selected_date = request.GET.get('date', str(today))
+    try:
+        selected_date = date.fromisoformat(selected_date)
+    except ValueError:
+        selected_date = today
+    if selected_date > today:
+        selected_date = today
+
+    if request.method == 'POST' and 'day_type' in request.POST:
+        day_type = request.POST.get('day_type', 'rest')
+        if day_type in DAY_TYPE_LABELS:
+            FuelDay.objects.update_or_create(
+                member=member, date=selected_date, defaults={'day_type': day_type})
+        return redirect(f"{request.path}?date={selected_date.isoformat()}")
+
+    day_type = day_type_for(member, selected_date)
+    targets = fuel_targets(member, day_type, profile.goal_direction)
+    data = day_totals(member, selected_date)
+    totals = data['totals']
+    meal_slots = [
+        ('Breakfast', data['by_type'].get('breakfast', [])),
+        ('Lunch', data['by_type'].get('lunch', [])),
+        ('Dinner', data['by_type'].get('dinner', [])),
+        ('Snack', data['by_type'].get('snack', [])),
+    ]
+    points = points_and_streak(member, today)
+    cheat = cheat_status(member, selected_date)
+    bars, latest_weight = _weight_chart(member)
+    today_weight_logged = FuelWeight.objects.filter(member=member, date=today).exists()
+    # Milestones are model instances with a .text attribute attached, so the
+    # template can use both m.pk (dismiss form) and m.text.
+    milestones = []
+    for m in FuelMilestone.objects.filter(member=member, dismissed=False).order_by('-created_at'):
+        m.text = milestone_text(member, m)
+        milestones.append(m)
+    coach_note = weekly_coach_note(member, today) if selected_date == today else None
+
+    protein_left = max(0, (targets['protein'] if targets else 0) - totals['protein'])
+    protein_pct = 0
+    if targets and targets['protein']:
+        protein_pct = min(100, round(totals['protein'] / targets['protein'] * 100))
+
+    def _pct(value, target):
+        if not target:
+            return 0
+        return min(100, round(value / target * 100))
+
+    # Points shown in the header: today + this week (Mon-Sun).
+    monday, sunday = week_bounds(today)
+    week_meals = FuelMeal.objects.filter(member=member, date__gte=monday, date__lte=sunday)
+    week_weighins = FuelWeight.objects.filter(
+        member=member, date__gte=monday, date__lte=sunday).values('date').distinct().count()
+    week_full_days = 0
+    for d in week_meals.values_list('date', flat=True).distinct():
+        types = set(FuelMeal.objects.filter(member=member, date=d)
+                    .values_list('meal_type', flat=True))
+        if {'breakfast', 'lunch', 'dinner'} <= types:
+            week_full_days += 1
+    total_points = week_meals.count() * 10 + week_weighins * 10 + week_full_days * 20
+    today_types = set(FuelMeal.objects.filter(member=member, date=today)
+                      .values_list('meal_type', flat=True))
+    points_today = (FuelMeal.objects.filter(member=member, date=today).count() * 10
+                    + (10 if today_weight_logged else 0)
+                    + (20 if {'breakfast', 'lunch', 'dinner'} <= today_types else 0))
+
+    selected_weight = FuelWeight.objects.filter(member=member, date=selected_date).first()
+    current_weight = float(latest_weight.weight_kg) if latest_weight else None
+
+    return render(request, 'members/fuel.html', {
+        'member': member,
+        'profile': profile,
+        'today': today,
+        'selected_date': selected_date,
+        'is_today': selected_date == today,
+        'prev_date': selected_date - timedelta(days=1),
+        'next_date': selected_date + timedelta(days=1),
+        'day_type': day_type,
+        'day_types': list(DAY_TYPE_LABELS.items()),
+        'day_label': DAY_TYPE_LABELS[day_type],
+        'targets': targets,
+        'totals': totals,
+        'protein_eaten': totals['protein'],
+        'protein_remaining': protein_left,
+        'protein_pct': protein_pct,
+        'calories_pct': _pct(totals['calories'], targets['calories']) if targets else 0,
+        'carbs_pct': _pct(totals['carbs'], targets['carbs']) if targets else 0,
+        'fat_pct': _pct(totals['fat'], targets['fat']) if targets else 0,
+        'meals_by_type': meal_slots,
+        'alex_meals': data['alex_logs'],
+        'tips': ' '.join(_tips_for(member, totals, targets, data['meals'])),
+        'cheat': cheat,
+        'cheat_used_this_week': cheat['used'],
+        'next_cheat_monday': cheat['week_end'] + timedelta(days=1),
+        'weight_chart': bars,
+        'latest_weight': latest_weight,
+        'current_weight': current_weight,
+        'today_weight': float(selected_weight.weight_kg) if selected_weight else None,
+        'goal_weight': profile.goal_weight_kg,
+        'today_weight_logged': today_weight_logged,
+        'points': points['points'],
+        'points_today': points_today,
+        'total_points': total_points,
+        'streak': points['streak'],
+        'streak_days': points['streak'],
+        'milestones': milestones,
+        'coach_note': coach_note,
+        'food_items': list(FoodItem.objects.all()),
+        'week': json.dumps([]),
+    })
+
+
+@member_required
+@require_POST
+def fuel_add_meal(request):
+    member = request.user.member
+    today = date.today()
+    selected_date = request.POST.get('date', str(today))
+    try:
+        selected_date = date.fromisoformat(selected_date)
+    except ValueError:
+        selected_date = today
+    if selected_date > today:
+        selected_date = today
+
+    meal_type = request.POST.get('meal_type', 'breakfast')
+    if meal_type not in ('breakfast', 'lunch', 'dinner', 'snack'):
+        meal_type = 'breakfast'
+    source = request.POST.get('source', 'manual')
+    food_item = None
+    grams = None
+    name = (request.POST.get('name') or '').strip()
+    calories = _parse_float(request.POST.get('calories'))
+    protein = _parse_float(request.POST.get('protein'))
+    carbs = _parse_float(request.POST.get('carbs'))
+    fat = _parse_float(request.POST.get('fat'))
+    barcode = (request.POST.get('barcode') or '').strip()
+
+    if source == 'food_table':
+        food_item = get_object_or_404(FoodItem, pk=request.POST.get('food_id'))
+        grams = _parse_float(request.POST.get('grams'))
+        if grams <= 0:
+            messages.error(request, 'Enter the portion weight in grams.')
+            return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+        macros = food_item.macros_for(grams)
+        name = food_item.name
+        calories, protein, carbs, fat = (macros['calories'], macros['protein'],
+                                         macros['carbs'], macros['fat'])
+    elif source == 'barcode':
+        # Prefilled by the Open Food Facts lookup; macros are per 100 g.
+        name = (request.POST.get('barcode_name') or '').strip()
+        calories = _parse_float(request.POST.get('barcode_calories'))
+        protein = _parse_float(request.POST.get('barcode_protein'))
+        carbs = _parse_float(request.POST.get('barcode_carbs'))
+        fat = _parse_float(request.POST.get('barcode_fat'))
+        grams = 100.0
+
+    if not name:
+        messages.error(request, 'Enter the food name.')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+
+    # The template checkbox sends value="1" when checked, nothing when not.
+    is_cheat = bool(request.POST.get('is_cheat'))
+    cheat_blocked = False
+    if is_cheat:
+        if cheat_status(member, selected_date)['used']:
+            is_cheat = False
+            cheat_blocked = True
+
+    FuelMeal.objects.create(
+        member=member,
+        date=selected_date,
+        meal_type=meal_type,
+        food_name=name,
+        food_item=food_item,
+        grams=grams,
+        calories=calories,
+        protein_g=protein,
+        carbs_g=carbs,
+        fat_g=fat,
+        is_cheat=is_cheat,
+        is_shake=request.POST.get('is_shake') == 'on',
+        barcode=barcode,
+        photo=request.FILES.get('photo'),
+        source='barcode' if source == 'barcode' else source,
+    )
+    if cheat_blocked:
+        messages.warning(
+            request,
+            'You already had your cheat meal this week — saved as a regular meal. +10 points')
+    else:
+        messages.success(request, 'Meal logged +10 points')
+    return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+
+
+@member_required
+@require_POST
+def fuel_delete_meal(request, meal_id):
+    member = request.user.member
+    meal = get_object_or_404(FuelMeal, pk=meal_id, member=member)
+    meal_date = meal.date
+    meal.delete()
+    messages.success(request, 'Meal removed.')
+    return redirect(f"/members/nutrition/?date={meal_date.isoformat()}")
+
+
+@member_required
+def fuel_barcode_lookup(request):
+    """JSON lookup for the add-meal barcode field (Open Food Facts)."""
+    code = request.GET.get('code', '')
+    return JsonResponse(lookup_barcode(code))
+
+
+@member_required
+@require_POST
+def fuel_add_weight(request):
+    member = request.user.member
+    today = date.today()
+    weight_date = request.POST.get('date', str(today))
+    try:
+        weight_date = date.fromisoformat(weight_date)
+    except ValueError:
+        weight_date = today
+    if weight_date > today:
+        weight_date = today
+    try:
+        weight = float(request.POST.get('weight_kg'))
+    except (TypeError, ValueError):
+        messages.error(request, 'Enter your weight in kg.')
+        return redirect('/members/nutrition/')
+
+    prev = (FuelWeight.objects.filter(member=member)
+            .exclude(date=weight_date).order_by('-date').first())
+    prev_weight = float(prev.weight_kg) if prev else None
+    FuelWeight.objects.update_or_create(
+        member=member, date=weight_date, defaults={'weight_kg': weight})
+    latest = (FuelWeight.objects.filter(member=member)
+              .order_by('-date').first())
+    if latest and latest.date == weight_date:
+        member.weight_kg = weight
+        member.save(update_fields=['weight_kg'])
+    new_milestones = check_milestones(member, prev_weight, weight)
+    if new_milestones:
+        messages.success(request, 'Weight logged +10 points — %s'
+                         % milestone_text(member, new_milestones[-1]))
+    else:
+        messages.success(request, 'Weight logged +10 points')
+    return redirect(f"/members/nutrition/?date={weight_date.isoformat()}")
+
+
+@member_required
+@require_POST
+def fuel_dismiss_milestone(request, pk):
+    member = request.user.member
+    milestone = get_object_or_404(FuelMilestone, pk=pk, member=member)
+    milestone.dismissed = True
+    milestone.save(update_fields=['dismissed'])
+    return redirect('/members/nutrition/')
+
+
+@member_required
+def fuel_history(request):
+    member = request.user.member
+    today = date.today()
+    days = []
+    for i in range(30):
+        d = today - timedelta(days=i)
+        data = day_totals(member, d)
+        totals = data['totals']
+        if not data['meals'] and not data['alex_logs']:
+            continue
+        profile = get_fuel_profile(member)
+        targets = fuel_targets(member, day_type_for(member, d), profile.goal_direction)
+        days.append({
+            'date': d,
+            'day_type': day_type_for(member, d),
+            'totals': totals,
+            'targets': targets,
+            'cheat_used': cheat_status(member, d)['used'],
+        })
+    return render(request, 'members/fuel_history.html', {
+        'member': member, 'days': days,
+    })
+
+
+@member_required
+def fuel_profile(request):
+    member = request.user.member
+    profile = get_fuel_profile(member)
+    if request.method == 'POST':
+        try:
+            goal = float(request.POST.get('goal_weight_kg'))
+            if goal > 0:
+                profile.goal_weight_kg = goal
+        except (TypeError, ValueError):
+            pass
+        direction = request.POST.get('goal_direction', 'loss')
+        if direction in ('loss', 'gain'):
+            profile.goal_direction = direction
+        profile.save()
+        messages.success(request, 'Fuel goal updated.')
+        return redirect('members:fuel_profile')
+    targets = fuel_targets(member, 'rest', profile.goal_direction)
+    return render(request, 'members/fuel_profile.html', {
+        'member': member,
+        'profile': profile,
+        'targets': targets,
+    })

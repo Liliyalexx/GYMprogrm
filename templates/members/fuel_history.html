@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Fuel — History{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* Fuel design tokens — see templates/members/fuel.html for the full list. */
+  body { background: #FAF6F0; color: #3E3A34; }
+  .m-wrap { max-width: 640px; margin: 0 auto; padding: 1rem 1rem 5rem; }
+  .m-page-title { font-size: 1.35rem; font-weight: 800; color: #211D18; letter-spacing: -.01em; margin-bottom: 1.25rem; }
+  .day-row { background: #FFFFFF; border: 1px solid #EAE3D8; border-radius: 14px; padding: .9rem 1.1rem; margin-bottom: .6rem; box-shadow: 0 1px 3px rgba(33,29,24,.06); display: flex; align-items: center; gap: .85rem; }
+  .day-date { font-size: .9rem; font-weight: 700; color: #211D18; min-width: 86px; }
+  .day-info { flex: 1; font-size: .78rem; color: #7A7268; font-variant-numeric: tabular-nums; }
+  .day-kcal { font-size: .95rem; font-weight: 800; color: #C2410C; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cheat-tag { display: inline-block; font-size: .65rem; font-weight: 700; background: #E6F4EA; border: 1px solid #BFDCC6; color: #2E7D32; border-radius: 999px; padding: .1rem .5rem; margin-left: .4rem; }
+  .back-link { display: inline-block; margin-top: 1rem; font-size: .85rem; color: #C2410C; text-decoration: none; font-weight: 700; }
+  .empty-state { text-align: center; padding: 2.5rem 1rem; color: #7A7268; font-size: .85rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="m-wrap">
+  <div class="m-page-title">Fuel — History</div>
+  {% if days %}
+    {% for d in days %}
+    <div class="day-row">
+      <div class="day-date">{{ d.date|date:"M j, Y" }}</div>
+      <div class="day-info">
+        {{ d.day_type|title }} day · {{ d.totals.protein|floatformat:0 }} g protein
+        {% if d.targets %}· target {{ d.targets.calories }} kcal{% endif %}
+        {% if d.cheat_used %}<span class="cheat-tag">CHEAT MEAL</span>{% endif %}
+      </div>
+      <div class="day-kcal">{{ d.totals.calories|floatformat:0 }} kcal</div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <div class="empty-state">No meals logged yet. Your last 30 days will appear here.</div>
+  {% endif %}
+  <a class="back-link" href="{% url 'members:nutrition_log' %}">← Back to Fuel</a>
+</div>
+{% endblock %}

@@ -198,3 +198,175 @@ class ExerciseDemo(models.Model):
 
     def __str__(self):
         return f'Demo — {self.exercise.name}'
+# ---------------------------------------------------------------------------
+# Fuel nutrition tracker — APPEND these models to members/models.py
+# (after the NutritionLog model). Register them in members/admin.py and add
+# the 0004_fuel migration (see migrations/0004_fuel.py in this package).
+# ---------------------------------------------------------------------------
+
+class FuelProfile(models.Model):
+    """Fuel nutrition settings for a member (goal weight + direction).
+
+    Targets themselves are computed on the fly from the member's current
+    weight/height/age (see members/fuel.py), so a weight change updates
+    every target automatically.
+    """
+    GOAL_LOSS = 'loss'
+    GOAL_GAIN = 'gain'
+    GOAL_CHOICES = [(GOAL_LOSS, 'Lose weight'), (GOAL_GAIN, 'Gain weight')]
+
+    member = models.OneToOneField(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_profile')
+    goal_weight_kg = models.DecimalField(
+        max_digits=5, decimal_places=1, null=True, blank=True)
+    goal_direction = models.CharField(
+        max_length=10, choices=GOAL_CHOICES, default=GOAL_LOSS)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Fuel — {self.member.name} → {self.goal_weight_kg} kg'
+
+
+class FoodItem(models.Model):
+    """Shared food table: macros per 100 g, used by the Fuel add-meal form."""
+    name = models.CharField(max_length=200, unique=True)
+    calories_100g = models.FloatField()
+    protein_100g = models.FloatField()
+    carbs_100g = models.FloatField()
+    fat_100g = models.FloatField()
+    category = models.CharField(max_length=100, blank=True)
+    is_common = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+    def macros_for(self, grams):
+        """Macros for a portion in grams, scaled from the per-100 g values."""
+        factor = grams / 100.0
+        return {
+            'calories': round(self.calories_100g * factor),
+            'protein': round(self.protein_100g * factor, 1),
+            'carbs': round(self.carbs_100g * factor, 1),
+            'fat': round(self.fat_100g * factor, 1),
+        }
+
+
+class FuelDay(models.Model):
+    """Day type (rest / gym / soccer) chosen for one calendar day."""
+    DAY_REST = 'rest'
+    DAY_GYM = 'gym'
+    DAY_SOCCER = 'soccer'
+    DAY_CHOICES = [
+        (DAY_REST, 'Rest day'),
+        (DAY_GYM, 'Gym day'),
+        (DAY_SOCCER, 'Soccer day'),
+    ]
+
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_days')
+    date = models.DateField()
+    day_type = models.CharField(max_length=10, choices=DAY_CHOICES, default=DAY_REST)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date']
+        constraints = [
+            models.UniqueConstraint(fields=['member', 'date'], name='unique_fuel_day'),
+        ]
+
+    def __str__(self):
+        return f'{self.member.name} — {self.date} ({self.day_type})'
+
+
+class FuelMeal(models.Model):
+    """One logged dish inside a meal slot (Breakfast / Lunch / Dinner / Snack)."""
+    MEAL_BREAKFAST = 'breakfast'
+    MEAL_LUNCH = 'lunch'
+    MEAL_DINNER = 'dinner'
+    MEAL_SNACK = 'snack'
+    MEAL_CHOICES = [
+        (MEAL_BREAKFAST, 'Breakfast'),
+        (MEAL_LUNCH, 'Lunch'),
+        (MEAL_DINNER, 'Dinner'),
+        (MEAL_SNACK, 'Snack'),
+    ]
+    SOURCE_CHOICES = [
+        ('food_table', 'Food table'),
+        ('manual', 'Manual entry'),
+        ('barcode', 'Barcode scan'),
+    ]
+
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_meals')
+    date = models.DateField()
+    meal_type = models.CharField(max_length=10, choices=MEAL_CHOICES)
+    food_name = models.CharField(max_length=200)
+    food_item = models.ForeignKey(
+        FoodItem, on_delete=models.SET_NULL, null=True, blank=True)
+    grams = models.FloatField(null=True, blank=True)
+    calories = models.FloatField(default=0)
+    protein_g = models.FloatField(default=0)
+    carbs_g = models.FloatField(default=0)
+    fat_g = models.FloatField(default=0)
+    is_cheat = models.BooleanField(default=False)
+    is_shake = models.BooleanField(default=False)
+    barcode = models.CharField(max_length=30, blank=True)
+    photo = models.ImageField(upload_to='fuel_meals/', null=True, blank=True)
+    source = models.CharField(max_length=12, choices=SOURCE_CHOICES, default='manual')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['date', 'created_at']
+
+    def __str__(self):
+        return f'{self.food_name} — {self.member.name} — {self.date}'
+
+    def save(self, *args, **kwargs):
+        # A shake is detected by name ("protein shake", "shake") so the
+        # end-of-day tip never suggests a second one.
+        if not self.is_shake and 'shake' in (self.food_name or '').lower():
+            self.is_shake = True
+        super().save(*args, **kwargs)
+
+
+class FuelWeight(models.Model):
+    """Daily weight log (kg). Latest entry per day wins; also syncs
+    IndependentMember.weight_kg so targets recalculate everywhere."""
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_weights')
+    date = models.DateField()
+    weight_kg = models.DecimalField(max_digits=5, decimal_places=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date']
+        constraints = [
+            models.UniqueConstraint(fields=['member', 'date'], name='unique_fuel_weight'),
+        ]
+
+    def __str__(self):
+        return f'{self.member.name} — {self.date}: {self.weight_kg} kg'
+
+
+class FuelMilestone(models.Model):
+    """One kg-milestone celebration card (shown once, dismissible)."""
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_milestones')
+    kg_level = models.IntegerField()  # whole-kg level crossed, e.g. 61
+    dismissed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['member', 'kg_level'], name='unique_fuel_milestone'),
+        ]
+
+    def __str__(self):
+        return f'{self.member.name} — {self.kg_level} kg'

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import views, fuel_views
 
 app_name = 'members'
 
@@ -34,9 +34,16 @@ urlpatterns = [
     path('posture/upload/', views.posture_upload, name='posture_upload'),
     path('posture/<int:pk>/', views.posture_detail, name='posture_detail'),
 
-    # Nutrition
-    path('nutrition/', views.nutrition_log, name='nutrition_log'),
+    # Fuel — nutrition tracker (same URL as the old Nutrition Log)
+    path('nutrition/', fuel_views.fuel_home, name='nutrition_log'),
     path('nutrition/<int:log_id>/add-again/', views.nutrition_add_again, name='nutrition_add_again'),
+    path('nutrition/add-meal/', fuel_views.fuel_add_meal, name='fuel_add_meal'),
+    path('nutrition/delete-meal/<int:meal_id>/', fuel_views.fuel_delete_meal, name='fuel_delete_meal'),
+    path('nutrition/barcode/', fuel_views.fuel_barcode_lookup, name='fuel_barcode_lookup'),
+    path('nutrition/weight/', fuel_views.fuel_add_weight, name='fuel_add_weight'),
+    path('nutrition/milestone/<int:pk>/dismiss/', fuel_views.fuel_dismiss_milestone, name='fuel_dismiss_milestone'),
+    path('nutrition/history/', fuel_views.fuel_history, name='fuel_history'),
+    path('nutrition/profile/', fuel_views.fuel_profile, name='fuel_profile'),
 
     # Progress
     path('progress/', views.progress, name='progress'),
