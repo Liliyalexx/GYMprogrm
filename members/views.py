@@ -46,6 +46,45 @@ def member_required(view_func):
     return _wrapped
 
 
+def fuel_member_required(view_func):
+    """Access for the Fuel nutrition tracker (members + coaching students).
+
+    Fuel data is keyed to IndependentMember. A coaching student has no
+    member profile, so on first Fuel access a free IndependentMember is
+    provisioned from their Student record (name, contact, body data) and
+    Fuel works with the existing code unchanged. The student portal stays
+    the student's home: role precedence elsewhere (auth redirect, top nav,
+    bottom nav) is student-first, so provisioning never pulls a student
+    into the member onboarding/dashboard flow. Users with neither a member
+    nor a student profile (e.g. the trainer account) are bounced home,
+    same as member_required.
+    """
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect('/login/')
+        member = getattr(request.user, 'member', None)
+        if member is None:
+            student = getattr(request.user, 'student', None)
+            if student is None:
+                return redirect('/')
+            member, _ = IndependentMember.objects.get_or_create(
+                user=request.user,
+                defaults={
+                    'name': student.name or request.user.get_full_name()
+                            or request.user.username,
+                    'email': student.email or request.user.email or '',
+                    'phone': student.phone or '',
+                    'date_of_birth': student.date_of_birth,
+                    'gender': student.gender or '',
+                    'height_cm': student.height_cm,
+                    'weight_kg': student.weight_kg,
+                })
+            request.user.member = member
+        return view_func(request, *args, **kwargs)
+    return _wrapped
+
+
 def _get_active_program_summary(member):
     prog = member.programs.filter(is_active=True).first()
     if not prog:

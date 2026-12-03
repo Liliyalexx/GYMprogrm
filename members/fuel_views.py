@@ -21,7 +21,7 @@ from .fuel import (
     points_and_streak, week_bounds, weekly_coach_note,
 )
 from .models import FoodItem, FuelDay, FuelMeal, FuelMilestone, FuelWeight, NutritionLog
-from .views import member_required
+from .views import fuel_member_required
 
 
 def _parse_float(value, default=0.0):
@@ -77,7 +77,7 @@ def _weight_chart(member):
     return bars, entries[-1]
 
 
-@member_required
+@fuel_member_required
 def fuel_home(request):
     member = request.user.member
     profile = get_fuel_profile(member)
@@ -194,7 +194,7 @@ def fuel_home(request):
     })
 
 
-@member_required
+@fuel_member_required
 @require_POST
 def fuel_add_meal(request):
     member = request.user.member
@@ -277,7 +277,7 @@ def fuel_add_meal(request):
     return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
 
 
-@member_required
+@fuel_member_required
 @require_POST
 def fuel_delete_meal(request, meal_id):
     member = request.user.member
@@ -288,14 +288,14 @@ def fuel_delete_meal(request, meal_id):
     return redirect(f"/members/nutrition/?date={meal_date.isoformat()}")
 
 
-@member_required
+@fuel_member_required
 def fuel_barcode_lookup(request):
     """JSON lookup for the add-meal barcode field (Open Food Facts)."""
     code = request.GET.get('code', '')
     return JsonResponse(lookup_barcode(code))
 
 
-@member_required
+@fuel_member_required
 @require_POST
 def fuel_add_weight(request):
     member = request.user.member
@@ -332,7 +332,7 @@ def fuel_add_weight(request):
     return redirect(f"/members/nutrition/?date={weight_date.isoformat()}")
 
 
-@member_required
+@fuel_member_required
 @require_POST
 def fuel_dismiss_milestone(request, pk):
     member = request.user.member
@@ -342,7 +342,7 @@ def fuel_dismiss_milestone(request, pk):
     return redirect('/members/nutrition/')
 
 
-@member_required
+@fuel_member_required
 def fuel_history(request):
     member = request.user.member
     today = date.today()
@@ -367,7 +367,7 @@ def fuel_history(request):
     })
 
 
-@member_required
+@fuel_member_required
 def fuel_profile(request):
     member = request.user.member
     profile = get_fuel_profile(member)

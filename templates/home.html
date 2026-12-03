@@ -279,7 +279,7 @@
         <li>Barcode scan with Nutri-Score</li>
         <li>Weight trend, points &amp; streaks</li>
       </ul>
-      {% if user.is_authenticated and user.member %}
+      {% if user.is_authenticated and user.member or user.is_authenticated and user.student %}
       <a href="/members/nutrition/" class="card-btn primary">Open Fuel App</a>
       {% else %}
       <a href="/members/register/" class="card-btn primary">Start Free — Fuel Included</a>
