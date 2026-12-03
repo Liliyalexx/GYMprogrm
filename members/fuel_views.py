@@ -8,17 +8,21 @@ are still counted in the day totals and shown on the page.
 """
 
 import json
+import uuid
 from datetime import date, timedelta
 
 from django.contrib import messages
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from .ai import analyse_meal_photo
 from .fuel import (
     DAY_TYPE_LABELS, cheat_status, check_milestones, day_totals, day_type_for,
-    fuel_targets, get_fuel_profile, lookup_barcode, milestone_text,
-    points_and_streak, week_bounds, weekly_coach_note,
+    fuel_targets, get_fuel_profile, lookup_barcode, match_food_item,
+    milestone_text, points_and_streak, week_bounds, weekly_coach_note,
 )
 from .models import FoodItem, FuelDay, FuelMeal, FuelMilestone, FuelWeight, NutritionLog
 from .views import fuel_member_required
@@ -286,6 +290,182 @@ def fuel_delete_meal(request, meal_id):
     meal.delete()
     messages.success(request, 'Meal removed.')
     return redirect(f"/members/nutrition/?date={meal_date.isoformat()}")
+
+
+# ---------------------------------------------------------------------------
+# Photo meal logging — snap the plate, Claude recognises the foods,
+# the user confirms (or corrects) each one, one tap logs the meal.
+# The AI result is NEVER logged directly: grams and macros are estimates,
+# and the confirm step is what makes them trustworthy.
+# ---------------------------------------------------------------------------
+
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
+
+
+def _parse_meal_date(request, today):
+    """Date from POST, clamped to today (shared by the meal endpoints)."""
+    try:
+        selected_date = date.fromisoformat(request.POST.get('date', str(today)))
+    except ValueError:
+        selected_date = today
+    return min(selected_date, today)
+
+
+def _parse_meal_type(request):
+    meal_type = request.POST.get('meal_type', 'lunch')
+    return meal_type if meal_type in ('breakfast', 'lunch', 'dinner', 'snack') else 'lunch'
+
+
+@fuel_member_required
+@require_POST
+def fuel_photo_analyse(request):
+    """Recognise foods on an uploaded plate photo; show the confirm page.
+
+    The photo is saved first (fuel_meals/tmp/) so the confirm step can
+    attach it to the logged meals. Any failure — no photo, bad file, AI
+    error, or no food visible — still renders the confirm page with a
+    blank editable row, so the user can always add the meal manually
+    with the photo attached. Never a dead end, never a crash.
+    """
+    member = request.user.member
+    today = date.today()
+    selected_date = _parse_meal_date(request, today)
+    meal_type = _parse_meal_type(request)
+    is_cheat = bool(request.POST.get('is_cheat'))
+    photo = request.FILES.get('photo_ai') or request.FILES.get('photo')
+    if not photo:
+        messages.error(request, 'Take a photo of your plate first.')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+    if not (photo.content_type or '').startswith('image/'):
+        messages.error(request, 'That file is not a photo.')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+    if photo.size and photo.size > MAX_PHOTO_BYTES:
+        messages.error(request, 'That photo is too big (max 8 MB).')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+
+    data = photo.read()
+    ext = '.jpg'
+    if (photo.content_type or '') == 'image/png':
+        ext = '.png'
+    elif (photo.content_type or '') == 'image/webp':
+        ext = '.webp'
+    photo_path = default_storage.save(
+        'fuel_meals/tmp/%s%s' % (uuid.uuid4().hex, ext), ContentFile(data))
+
+    result = analyse_meal_photo(data, photo.content_type or 'image/jpeg')
+    items = []
+    for entry in result['items']:
+        item = dict(entry)
+        food_item = match_food_item(entry['name'])
+        item['food_item_id'] = None
+        item['from_table'] = False
+        item['estimated'] = True
+        if food_item:
+            # Prefer the food table's macros for consistency with manual logs.
+            macros = food_item.macros_for(entry['grams'])
+            item.update({'kcal': macros['calories'], 'protein': macros['protein'],
+                         'carbs': macros['carbs'], 'fat': macros['fat']})
+            item['food_item_id'] = food_item.id
+            item['from_table'] = True
+            item['estimated'] = False
+        items.append(item)
+
+    error = result.get('error')
+    if not error and not items:
+        error = ("I couldn't spot any food in this photo — add the items "
+                 "manually below, or take a clearer photo of the plate.")
+    return render(request, 'members/fuel_photo_confirm.html', {
+        'member': member,
+        'selected_date': selected_date,
+        'meal_type': meal_type,
+        'is_cheat': is_cheat,
+        'photo_path': photo_path,
+        'photo_url': default_storage.url(photo_path),
+        'items': items,
+        'error': error,
+    })
+
+
+@fuel_member_required
+@require_POST
+def fuel_photo_confirm(request):
+    """Log the confirmed photo items as normal FuelMeal rows (source='photo_ai')."""
+    member = request.user.member
+    today = date.today()
+    selected_date = _parse_meal_date(request, today)
+    meal_type = _parse_meal_type(request)
+    is_cheat = bool(request.POST.get('is_cheat'))
+
+    # Only accept photo paths this feature generated itself.
+    photo_path = (request.POST.get('photo_path') or '').strip()
+    if not (photo_path.startswith('fuel_meals/tmp/')
+            and default_storage.exists(photo_path)):
+        photo_path = ''
+
+    names = request.POST.getlist('item_name')
+    grams_list = request.POST.getlist('item_grams')
+    kcal_list = request.POST.getlist('item_kcal')
+    protein_list = request.POST.getlist('item_protein')
+    carbs_list = request.POST.getlist('item_carbs')
+    fat_list = request.POST.getlist('item_fat')
+    food_ids = request.POST.getlist('item_food_id')
+
+    def _num(values, index, default=0.0):
+        try:
+            return float(values[index])
+        except (IndexError, TypeError, ValueError):
+            return default
+
+    cheat_blocked = False
+    if is_cheat and cheat_status(member, selected_date)['used']:
+        is_cheat = False
+        cheat_blocked = True
+
+    created = 0
+    for i, raw_name in enumerate(names):
+        name = (raw_name or '').strip()
+        if not name:
+            continue
+        grams = _num(grams_list, i)
+        food_item = None
+        fid = food_ids[i] if i < len(food_ids) else ''
+        if fid:
+            try:
+                food_item = FoodItem.objects.get(pk=int(fid))
+            except (ValueError, FoodItem.DoesNotExist):
+                food_item = None
+        FuelMeal.objects.create(
+            member=member,
+            date=selected_date,
+            meal_type=meal_type,
+            food_name=name[:200],
+            food_item=food_item,
+            grams=grams if grams > 0 else None,
+            calories=max(0.0, _num(kcal_list, i)),
+            protein_g=max(0.0, _num(protein_list, i)),
+            carbs_g=max(0.0, _num(carbs_list, i)),
+            fat_g=max(0.0, _num(fat_list, i)),
+            is_cheat=is_cheat,
+            barcode='',
+            photo=photo_path or None,
+            source='photo_ai',
+        )
+        created += 1
+
+    if created == 0:
+        messages.error(request, 'Nothing to log — add at least one food.')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+    if cheat_blocked:
+        messages.warning(
+            request,
+            'You already had your cheat meal this week — saved as regular meals. +%s points'
+            % (created * 10))
+    else:
+        messages.success(
+            request,
+            'Logged %s food%s from your photo +%s points'
+            % (created, 's' if created != 1 else '', created * 10))
+    return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
 
 
 @fuel_member_required

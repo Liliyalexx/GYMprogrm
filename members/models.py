@@ -300,6 +300,7 @@ class FuelMeal(models.Model):
         ('food_table', 'Food table'),
         ('manual', 'Manual entry'),
         ('barcode', 'Barcode scan'),
+        ('photo_ai', 'Photo (AI)'),
     ]
 
     member = models.ForeignKey(

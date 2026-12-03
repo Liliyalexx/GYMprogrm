@@ -310,6 +310,7 @@
           <button type="button" class="tab-btn active" data-tab="food_table">Food table</button>
           <button type="button" class="tab-btn" data-tab="manual">Manual</button>
           <button type="button" class="tab-btn" data-tab="barcode">Barcode</button>
+          <button type="button" class="tab-btn" data-tab="photo">Photo</button>
         </div>
 
         <!-- Food table -->
@@ -377,6 +378,21 @@
           <input type="hidden" name="barcode_protein" id="barcode-pro">
           <input type="hidden" name="barcode_carbs" id="barcode-carb">
           <input type="hidden" name="barcode_fat" id="barcode-fat">
+        </div>
+
+        <!-- Photo — snap the plate, AI recognises the foods -->
+        <div class="form-section" id="tab-photo">
+          <div class="form-grid">
+            <div>
+              <label>Take a photo of your plate</label>
+              <input type="file" name="photo_ai" accept="image/*" capture="environment" class="photo-input">
+              <div style="font-size:.8rem; color:var(--fuel-muted); margin-top:.35rem;">
+                Snap your plate — Fuel will recognise the foods and ask you to confirm them before logging.
+                Portions from a photo are estimates: you can correct every gram before it is saved.
+              </div>
+            </div>
+            <button type="submit" class="submit-btn" formaction="{% url 'members:fuel_photo_analyse' %}" formmethod="post">Recognise foods</button>
+          </div>
         </div>
 
         <div>

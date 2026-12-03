@@ -1,0 +1,158 @@
+{% extends 'base.html' %}
+{% block title %}Check your photo — Fuel{% endblock %}
+
+{% block extra_css %}
+<style>
+  body { background: #FAF6F0; color: #3E3A34; }
+  .m-wrap { max-width: 640px; margin: 0 auto; padding: 1rem 1rem 5rem; }
+  .m-card { background: #FFFFFF; border: 1px solid #EAE3D8; border-radius: 16px; padding: 1rem; margin-bottom: 1rem; }
+  .m-title { font-size: 1.25rem; font-weight: 800; color: #211D18; }
+  .m-sub { font-size: .85rem; color: #7A7268; margin-top: .25rem; line-height: 1.5; }
+  .m-photo { width: 100%; border-radius: 12px; display: block; margin-top: .75rem; }
+  .m-note { background: #FFF1E8; border: 1px solid #F5C9A8; border-radius: 12px; padding: .75rem .9rem; font-size: .85rem; color: #3E3A34; margin-top: .75rem; line-height: 1.5; }
+  .m-note b { color: #C2410C; }
+  .m-item { border: 1px solid #EFE9DD; border-radius: 12px; padding: .75rem; margin-top: .75rem; }
+  .m-item-top { display: flex; align-items: center; gap: .5rem; }
+  .m-item-top input[type="text"] { flex: 1; min-width: 0; }
+  .m-tag { font-size: .68rem; font-weight: 700; padding: .15rem .5rem; border-radius: 999px; white-space: nowrap; }
+  .m-tag-table { background: #E6F4EA; color: #2E7D32; }
+  .m-tag-est { background: #FFF1E8; color: #C2410C; }
+  .m-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; margin-top: .6rem; }
+  .m-grid label { font-size: .7rem; color: #7A7268; display: block; margin-bottom: .15rem; }
+  .m-grid input { width: 100%; box-sizing: border-box; }
+  input[type="text"], input[type="number"], select { border: 1px solid #EAE3D8; border-radius: 12px; padding: .55rem .65rem; font-size: .9rem; background: #fff; color: #211D18; }
+  .m-remove { background: none; border: none; color: #B3261E; font-size: .8rem; cursor: pointer; padding: .3rem; white-space: nowrap; }
+  .m-add { background: none; border: 1px dashed #EAE3D8; color: #C2410C; border-radius: 12px; padding: .6rem; width: 100%; font-size: .85rem; cursor: pointer; margin-top: .75rem; }
+  .m-submit { background: #FF6B35; color: #fff; border: none; border-radius: 12px; padding: .8rem; width: 100%; font-size: .95rem; font-weight: 700; cursor: pointer; margin-top: 1rem; }
+  .m-back { display: inline-block; margin-top: .75rem; font-size: .85rem; color: #7A7268; }
+  .m-row { display: flex; gap: .75rem; align-items: center; margin-top: .75rem; flex-wrap: wrap; }
+  .m-row label { font-size: .85rem; }
+  .m-row select { flex: 1; min-width: 120px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="m-wrap">
+  <div class="m-card">
+    <div class="m-title">Is this what you have?</div>
+    <div class="m-sub">Check every food — correct the grams or macros if anything looks off. Nothing is logged until you tap the button below. Portions from a photo are estimates, not weighed amounts.</div>
+    {% if photo_url %}
+    <img src="{{ photo_url }}" alt="Your plate photo" class="m-photo">
+    {% endif %}
+    {% if error %}
+    <div class="m-note"><b>Heads up:</b> {{ error }}</div>
+    {% endif %}
+  </div>
+
+  <form method="post" action="{% url 'members:fuel_photo_confirm' %}" id="photo-confirm-form">
+    {% csrf_token %}
+    <input type="hidden" name="date" value="{{ selected_date }}">
+    <input type="hidden" name="photo_path" value="{{ photo_path }}">
+    <div class="m-card">
+      <div class="m-row">
+        <label for="meal-type">Meal</label>
+        <select name="meal_type" id="meal-type">
+          <option value="breakfast" {% if meal_type == 'breakfast' %}selected{% endif %}>Breakfast</option>
+          <option value="lunch" {% if meal_type == 'lunch' %}selected{% endif %}>Lunch</option>
+          <option value="dinner" {% if meal_type == 'dinner' %}selected{% endif %}>Dinner</option>
+          <option value="snack" {% if meal_type == 'snack' %}selected{% endif %}>Snack</option>
+        </select>
+        <label><input type="checkbox" name="is_cheat" value="1" {% if is_cheat %}checked{% endif %}> Cheat meal (one per week)</label>
+      </div>
+
+      <div id="photo-items">
+        {% for item in items %}
+        <div class="m-item">
+          <div class="m-item-top">
+            <input type="text" name="item_name" value="{{ item.name }}" required>
+            {% if item.from_table %}
+            <span class="m-tag m-tag-table">Food table</span>
+            {% else %}
+            <span class="m-tag m-tag-est">Estimate</span>
+            {% endif %}
+            <button type="button" class="m-remove">Remove</button>
+          </div>
+          <input type="hidden" name="item_food_id" value="{{ item.food_item_id|default:'' }}">
+          <div class="m-grid">
+            <div><label>Grams</label><input type="number" name="item_grams" min="1" max="2000" step="1" value="{{ item.grams|floatformat:0 }}" data-base="{{ item.grams|floatformat:0 }}"></div>
+            <div><label>kcal</label><input type="number" name="item_kcal" min="0" step="1" value="{{ item.kcal|floatformat:0 }}" data-base="{{ item.kcal|floatformat:0 }}"></div>
+            <div><label>Protein g</label><input type="number" name="item_protein" min="0" step="0.1" value="{{ item.protein|floatformat:1 }}" data-base="{{ item.protein|floatformat:1 }}"></div>
+            <div><label>Carbs g</label><input type="number" name="item_carbs" min="0" step="0.1" value="{{ item.carbs|floatformat:1 }}" data-base="{{ item.carbs|floatformat:1 }}"></div>
+            <div><label>Fat g</label><input type="number" name="item_fat" min="0" step="0.1" value="{{ item.fat|floatformat:1 }}" data-base="{{ item.fat|floatformat:1 }}"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <button type="button" class="m-add" id="photo-add-row">+ Add another food</button>
+      <button type="submit" class="m-submit" id="photo-submit">Log foods</button>
+      <a class="m-back" href="/members/nutrition/?date={{ selected_date }}">&larr; Back to Fuel without logging</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function() {
+  var list = document.getElementById('photo-items');
+  var submit = document.getElementById('photo-submit');
+  function refreshLabel() {
+    var n = list.querySelectorAll('.m-item').length;
+    submit.textContent = n === 1 ? 'Log 1 food · +10 pts' : 'Log ' + n + ' foods · +' + (n * 10) + ' pts';
+  }
+  function bindRow(row) {
+    row.querySelector('.m-remove').addEventListener('click', function() {
+      row.remove();
+      refreshLabel();
+    });
+    // Correcting grams rescales the macros from the values the row was
+    // rendered with (food-table values or the AI estimate). A macro the
+    // user edited by hand is left alone.
+    var gramsInput = row.querySelector('input[name="item_grams"]');
+    var baseGrams = parseFloat(gramsInput.getAttribute('data-base')) || 0;
+    ['item_kcal', 'item_protein', 'item_carbs', 'item_fat'].forEach(function(nm) {
+      var inp = row.querySelector('input[name="' + nm + '"]');
+      if (inp) inp.addEventListener('input', function() { inp.setAttribute('data-touched', '1'); });
+    });
+    gramsInput.addEventListener('input', function() {
+      var g = parseFloat(gramsInput.value);
+      if (!g || !baseGrams) return;
+      var f = g / baseGrams;
+      ['item_kcal', 'item_protein', 'item_carbs', 'item_fat'].forEach(function(nm) {
+        var inp = row.querySelector('input[name="' + nm + '"]');
+        if (!inp || inp.getAttribute('data-touched')) return;
+        var base = parseFloat(inp.getAttribute('data-base')) || 0;
+        inp.value = nm === 'item_kcal' ? Math.round(base * f) : (Math.round(base * f * 10) / 10);
+      });
+    });
+  }
+  list.querySelectorAll('.m-item').forEach(bindRow);
+  document.getElementById('photo-add-row').addEventListener('click', function() {
+    var row = document.createElement('div');
+    row.className = 'm-item';
+    row.innerHTML =
+      '<div class="m-item-top">' +
+      '<input type="text" name="item_name" placeholder="e.g. Pasta with chicken" required>' +
+      '<span class="m-tag m-tag-est">Estimate</span>' +
+      '<button type="button" class="m-remove">Remove</button></div>' +
+      '<input type="hidden" name="item_food_id" value="">' +
+      '<div class="m-grid">' +
+      '<div><label>Grams</label><input type="number" name="item_grams" min="1" max="2000" step="1" placeholder="150"></div>' +
+      '<div><label>kcal</label><input type="number" name="item_kcal" min="0" step="1" placeholder="450"></div>' +
+      '<div><label>Protein g</label><input type="number" name="item_protein" min="0" step="0.1" placeholder="30"></div>' +
+      '<div><label>Carbs g</label><input type="number" name="item_carbs" min="0" step="0.1" placeholder="50"></div>' +
+      '<div><label>Fat g</label><input type="number" name="item_fat" min="0" step="0.1" placeholder="12"></div>' +
+      '</div>';
+    list.appendChild(row);
+    bindRow(row);
+    refreshLabel();
+    row.querySelector('input[name="item_name"]').focus();
+  });
+  if (list.querySelectorAll('.m-item').length === 0) {
+    document.getElementById('photo-add-row').click();
+  }
+  refreshLabel();
+})();
+</script>
+{% endblock %}

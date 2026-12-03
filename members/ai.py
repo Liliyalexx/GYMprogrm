@@ -403,3 +403,126 @@ def analyse_blood_test(member) -> dict:
     if text.startswith('```'):
         text = text.split('\n', 1)[1].rsplit('```', 1)[0].strip()
     return json.loads(text)
+
+
+# ---------------------------------------------------------------------------
+# Meal photo recognition (Fuel) — Claude vision, same key as Coach Alex.
+# No new vendor, no new key: each photo is one Sonnet call, a couple of
+# cents on the existing AI bill. Portion sizes from a photo are estimates,
+# never measurements — the Fuel confirm step (editable grams/macros) is
+# what makes them trustworthy, so the AI result is never logged directly.
+# ---------------------------------------------------------------------------
+
+MEAL_PHOTO_SYSTEM = (
+    'You are a registered dietitian. Look at this meal photo and identify '
+    'each distinct food or dish on the plate. For each one, estimate the '
+    'portion as served in grams and its macros from USDA values. '
+    'Return ONLY valid JSON, nothing else, in this exact shape: '
+    '{"items":[{"name":"Grilled chicken breast","grams":150,"kcal":248,'
+    '"protein":46.5,"carbs":0,"fat":4},{"name":"Cooked white rice","grams":200,'
+    '"kcal":260,"protein":5.4,"carbs":56,"fat":0.6}]} '
+    'Rules: list every visible food separately (sauces and drinks count too); '
+    'use plain English food names; if no food is visible, return {"items":[]}; '
+    'never invent a food that is not in the photo.'
+)
+
+
+def _resize_for_vision(image_bytes, media_type):
+    """Downscale to max 1024px on the long side so the call stays cheap.
+
+    Falls back to the original bytes when Pillow cannot read the image.
+    """
+    try:
+        import io
+        from PIL import Image
+        img = Image.open(io.BytesIO(image_bytes))
+        img.thumbnail((1024, 1024))
+        if img.mode in ('RGBA', 'LA', 'P'):
+            img = img.convert('RGB')
+        buf = io.BytesIO()
+        img.save(buf, format='JPEG', quality=85)
+        return buf.getvalue(), 'image/jpeg'
+    except Exception:
+        return image_bytes, media_type
+
+
+def _parse_meal_json(text):
+    """Parse the model's JSON object; returns a dict or None."""
+    text = (text or '').strip()
+    if text.startswith('```'):
+        text = text.split('\n', 1)[1].rsplit('```', 1)[0].strip()
+    start = text.find('{')
+    if start == -1:
+        return None
+    end = _find_json_extent(text, start)
+    raw = text[start:end + 1] if end is not None else text[start:]
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        repaired = repair_json(raw, return_objects=True)
+        parsed = repaired if isinstance(repaired, dict) else None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _clean_meal_items(parsed):
+    """Validate the model's items into {name, grams, kcal, protein, carbs, fat}."""
+    items = []
+    if not isinstance(parsed, dict):
+        return items
+    raw = parsed.get('items') or []
+    for entry in raw[:8]:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get('name') or '').strip()[:200]
+        if not name:
+            continue
+
+        def _num(key, hi):
+            try:
+                value = float(entry.get(key) or 0)
+            except (TypeError, ValueError):
+                value = 0.0
+            return max(0.0, min(hi, value))
+
+        grams = _num('grams', 2000)
+        if grams <= 0:
+            grams = 100.0
+        items.append({
+            'name': name,
+            'grams': grams,
+            'kcal': _num('kcal', 5000),
+            'protein': _num('protein', 500),
+            'carbs': _num('carbs', 500),
+            'fat': _num('fat', 500),
+        })
+    return items
+
+
+def analyse_meal_photo(image_bytes, media_type='image/jpeg'):
+    """Identify foods on a meal photo.
+
+    Returns {'items': [...], 'error': str|None}. Items are estimates.
+    Never raises — any failure comes back as {'items': [], 'error': ...}
+    so the Fuel view can fall back to the manual form with the photo kept.
+    """
+    try:
+        data, mime = _resize_for_vision(image_bytes, media_type)
+        b64 = base64.standard_b64encode(data).decode('utf-8')
+        resp = _client().messages.create(
+            model='claude-sonnet-4-6',
+            max_tokens=1000,
+            system=MEAL_PHOTO_SYSTEM,
+            messages=[{'role': 'user', 'content': [
+                {'type': 'image', 'source': {'type': 'base64', 'media_type': mime, 'data': b64}},
+                {'type': 'text', 'text': 'What foods are on this plate? Return only the JSON.'},
+            ]}],
+        )
+        if not resp.content:
+            return {'items': [], 'error': 'The photo could not be read. Please add the meal manually.'}
+        parsed = _parse_meal_json(resp.content[0].text)
+        if parsed is None:
+            return {'items': [], 'error': 'The photo could not be read. Please add the meal manually.'}
+        return {'items': _clean_meal_items(parsed), 'error': None}
+    except Exception:
+        return {'items': [],
+                'error': 'Photo recognition is unavailable right now. Please add the meal manually.'}

@@ -302,6 +302,34 @@ def weekly_coach_note(member, today=None):
     return ' '.join(lines)
 
 
+def match_food_item(name):
+    """Best FoodItem match for a recognised dish name, or None.
+
+    Matches against the base name (part before the first comma, e.g.
+    'Chicken breast' from 'Chicken breast, cooked'): exact, then
+    startswith, then substring. Deterministic — first match in name order.
+    """
+    from .models import FoodItem
+    query = ' '.join((name or '').lower().split())
+    if not query:
+        return None
+    items = list(FoodItem.objects.all().order_by('name'))
+
+    def _base(food_name):
+        return ' '.join(food_name.lower().split(',')[0].split())
+
+    for item in items:
+        if _base(item.name) == query:
+            return item
+    for item in items:
+        if _base(item.name).startswith(query) or query.startswith(_base(item.name)):
+            return item
+    for item in items:
+        if _base(item.name) in query or query in _base(item.name):
+            return item
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Barcode — Open Food Facts (free, no key). Nutri-Score verdicts in plain words.
 # ---------------------------------------------------------------------------
