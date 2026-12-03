@@ -260,6 +260,8 @@ def dashboard(request):
 
     recent_chats = member.conversations.order_by('-updated_at')[:3]
 
+    from .fuel import fuel_today_summary
+
     return render(request, 'members/dashboard.html', {
         'member': member,
         'active_program': active_program,
@@ -270,6 +272,7 @@ def dashboard(request):
         'today_carbs': today_carbs,
         'today_fat': today_fat,
         'recent_chats': recent_chats,
+        'fuel_today': fuel_today_summary(member),
     })
 
 

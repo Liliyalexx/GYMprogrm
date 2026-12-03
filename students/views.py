@@ -755,6 +755,13 @@ def portal_dashboard(request):
 
     payment_days = student.payment_days_until() if student.payment_status != 'paid' else None
 
+    # Fuel banner: today's protein progress when the student already has a
+    # member profile (provisioned on first Fuel visit). Deliberately read-only
+    # here — visiting the dashboard must not create a member profile.
+    from members.fuel import fuel_today_summary
+    _fuel_member = getattr(request.user, 'member', None)
+    fuel_today = fuel_today_summary(_fuel_member) if _fuel_member is not None else None
+
     return render(request, 'students/student_portal_dashboard.html', {
         'student': student,
         'active_program': active_program,
@@ -768,6 +775,7 @@ def portal_dashboard(request):
         'photo_url': _safe_file_url(student.photo),
         'blood_test_url': _safe_file_url(student.blood_test_file),
         'payment_days': payment_days,
+        'fuel_today': fuel_today,
     })
 
 

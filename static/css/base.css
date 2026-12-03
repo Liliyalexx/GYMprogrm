@@ -257,6 +257,69 @@ textarea.form-control { resize: vertical; min-height: 90px; }
   font-size: .6rem;
 }
 
+/* ===== FUEL HERO BANNER (student + member dashboards) ===== */
+/* Big, bright, unmissable: full-width orange banner, first section on the
+   dashboard, linking to Fuel. Works on both the light student portal and
+   the dark member dashboard. */
+.fuel-hero {
+  display: flex;
+  align-items: center;
+  gap: .9rem;
+  background: linear-gradient(135deg, #FF6B35 0%, #ff8a3d 55%, #e0521e 100%);
+  border-radius: 20px;
+  padding: 1.25rem;
+  color: #fff;
+  text-decoration: none;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 6px 20px rgba(255,107,53,.35);
+}
+.fuel-hero:hover { color: #fff; }
+.fuel-hero-flame { flex-shrink: 0; width: 44px; height: 44px; }
+.fuel-hero-flame svg { width: 44px; height: 44px; display: block; }
+.fuel-hero-main { flex: 1; min-width: 0; display: block; }
+.fuel-hero-title {
+  display: block;
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: .06em;
+  line-height: 1;
+}
+.fuel-hero-sub {
+  display: block;
+  font-size: .88rem;
+  font-weight: 600;
+  opacity: .95;
+  margin-top: .35rem;
+}
+.fuel-hero-bar {
+  display: block;
+  background: rgba(255,255,255,.3);
+  border-radius: 999px;
+  height: 8px;
+  margin-top: .55rem;
+  overflow: hidden;
+}
+.fuel-hero-bar > span {
+  display: block;
+  background: #fff;
+  border-radius: 999px;
+  height: 8px;
+}
+.fuel-hero-btn {
+  flex-shrink: 0;
+  background: #fff;
+  color: #C2410C;
+  font-weight: 800;
+  font-size: .9rem;
+  padding: .7rem 1.1rem;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 380px) {
+  .fuel-hero-title { font-size: 1.6rem; }
+  .fuel-hero-btn { padding: .6rem .8rem; font-size: .82rem; }
+}
+
 /* Push page content above the bottom nav for students */
 body.student-portal .container {
   padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));

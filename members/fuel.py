@@ -70,6 +70,31 @@ def fuel_targets(member, day_type='rest', goal_direction='loss'):
             'bmr': round(bmr)}
 
 
+def fuel_today_summary(member):
+    """Today's Fuel progress for the dashboard banners.
+
+    Returns None when the member has no computable targets (missing body
+    data) — the banner then shows the generic line instead of numbers.
+    """
+    today = date.today()
+    profile = get_fuel_profile(member)
+    targets = fuel_targets(member, day_type_for(member, today),
+                           profile.goal_direction)
+    if not targets:
+        return None
+    totals = day_totals(member, today)['totals']
+    protein = totals['protein']
+    protein_target = targets['protein']
+    return {
+        'protein': protein,
+        'protein_target': protein_target,
+        'protein_pct': min(100, round(protein / protein_target * 100))
+                       if protein_target else 0,
+        'calories': totals['calories'],
+        'calories_target': targets['calories'],
+    }
+
+
 def get_fuel_profile(member):
     """FuelProfile for the member, created on first use (goal unset)."""
     from .models import FuelProfile
