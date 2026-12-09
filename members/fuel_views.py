@@ -19,20 +19,25 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from .ai import analyse_meal_photo
+from . import oura as oura_api
 from .fuel import (
     DAY_TYPE_LABELS, cheat_status, check_milestones, day_totals, day_type_for,
     fuel_targets, get_fuel_profile, lookup_barcode, match_food_item,
-    milestone_text, points_and_streak, week_bounds, week_summary,
-    weekly_coach_note,
+    milestone_text, parse_voice_food, points_and_streak, recent_foods,
+    week_bounds, week_summary, weekly_coach_note,
 )
-from .models import FoodItem, FuelDay, FuelMeal, FuelMilestone, FuelWeight, NutritionLog
+from .models import (
+    FoodItem, FuelCustomFood, FuelDay, FuelMeal, FuelMilestone, FuelRecipe,
+    FuelRecipeIngredient, FuelWeight, NutritionLog, OuraConnection, OuraDay,
+)
 from .views import fuel_member_required
 
 
 def _parse_float(value, default=0.0):
+    # Accept both 57.9 and 57,9 — phone keyboards differ by locale.
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        return float(str(value).strip().replace(',', '.'))
+    except (TypeError, ValueError, AttributeError):
         return default
 
 
@@ -196,6 +201,16 @@ def fuel_home(request):
         'milestones': milestones,
         'coach_note': coach_note,
         'food_items': list(FoodItem.objects.all()),
+        'recent_foods': recent_foods(member),
+        'custom_foods': list(FuelCustomFood.objects.filter(member=member)),
+        'recipes': list(FuelRecipe.objects.filter(member=member)
+                        .prefetch_related('ingredients')),
+        'oura_configured': oura_api.configured(),
+        'oura_connected': OuraConnection.objects.filter(member=member).exists(),
+        'oura_today': OuraDay.objects.filter(member=member, date=selected_date).first(),
+        'oura_week': list(OuraDay.objects.filter(
+            member=member, date__gte=week_bounds(today)[0],
+            date__lte=week_bounds(today)[1]).order_by('date')),
         'week': json.dumps([]),
     })
 
@@ -236,6 +251,13 @@ def fuel_add_meal(request):
         name = food_item.name
         calories, protein, carbs, fat = (macros['calories'], macros['protein'],
                                          macros['carbs'], macros['fat'])
+    elif source in ('voice', 'recent', 'quick', 'custom', 'recipe'):
+        # Prefilled by the voice confirm box / recent list / quick-add /
+        # my-foods / recipe forms: name + macros arrive ready to log.
+        name = (request.POST.get('name') or '').strip()
+        if source == 'quick' and not name:
+            name = 'Quick calories'
+        grams = _parse_float(request.POST.get('grams')) or None
     elif source == 'barcode':
         # Prefilled by the Open Food Facts lookup; macros are per 100 g.
         name = (request.POST.get('barcode_name') or '').strip()
@@ -272,7 +294,9 @@ def fuel_add_meal(request):
         is_shake=request.POST.get('is_shake') == 'on',
         barcode=barcode,
         photo=request.FILES.get('photo'),
-        source='barcode' if source == 'barcode' else source,
+        source=source if source in (
+            'food_table', 'manual', 'barcode', 'voice', 'recent', 'quick',
+            'custom', 'recipe') else 'manual',
     )
     if cheat_blocked:
         messages.warning(
@@ -489,10 +513,9 @@ def fuel_add_weight(request):
         weight_date = today
     if weight_date > today:
         weight_date = today
-    try:
-        weight = float(request.POST.get('weight_kg'))
-    except (TypeError, ValueError):
-        messages.error(request, 'Enter your weight in kg.')
+    weight = _parse_float(request.POST.get('weight_kg'), default=None)
+    if not weight or not (20 <= weight <= 300):
+        messages.error(request, 'Enter your weight in kg, e.g. 57.9 or 57,9.')
         return redirect('/members/nutrition/')
 
     prev = (FuelWeight.objects.filter(member=member)
@@ -555,7 +578,7 @@ def fuel_profile(request):
     profile = get_fuel_profile(member)
     if request.method == 'POST':
         try:
-            goal = float(request.POST.get('goal_weight_kg'))
+            goal = _parse_float(request.POST.get('goal_weight_kg'))
             if goal > 0:
                 profile.goal_weight_kg = goal
         except (TypeError, ValueError):
@@ -572,3 +595,163 @@ def fuel_profile(request):
         'profile': profile,
         'targets': targets,
     })
+
+
+# ---------------------------------------------------------------------------
+# Lose It-inspired extras (Dec 2026): voice entry, my foods, recipes, Oura.
+# ---------------------------------------------------------------------------
+
+@fuel_member_required
+@require_POST
+def fuel_voice_parse(request):
+    """JSON: spoken/typed food text -> confirmable proposal (never logs)."""
+    member = request.user.member
+    transcript = (request.POST.get('transcript') or '').strip()
+    proposal = parse_voice_food(member, transcript)
+    if proposal is None:
+        return JsonResponse({'found': False,
+                             'error': 'Say the food, e.g. "one egg".'})
+    proposal['found'] = True
+    return JsonResponse(proposal)
+
+
+@fuel_member_required
+@require_POST
+def fuel_custom_food_create(request):
+    """Create New Food: save to My foods, optionally log it right away."""
+    member = request.user.member
+    today = date.today()
+    selected_date = _parse_meal_date(request, today)
+    name = (request.POST.get('name') or '').strip()[:200]
+    if not name:
+        messages.error(request, 'Give your food a name.')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+    food, _ = FuelCustomFood.objects.update_or_create(
+        member=member, name=name,
+        defaults={
+            'serving_label': (request.POST.get('serving_label') or '1 serving').strip()[:60],
+            'calories': max(0.0, _parse_float(request.POST.get('calories'))),
+            'protein_g': max(0.0, _parse_float(request.POST.get('protein'))),
+            'carbs_g': max(0.0, _parse_float(request.POST.get('carbs'))),
+            'fat_g': max(0.0, _parse_float(request.POST.get('fat'))),
+        })
+    if request.POST.get('log_now'):
+        FuelMeal.objects.create(
+            member=member, date=selected_date,
+            meal_type=_parse_meal_type(request), food_name=food.name,
+            calories=food.calories, protein_g=food.protein_g,
+            carbs_g=food.carbs_g, fat_g=food.fat_g, source='custom')
+        messages.success(request, 'Saved to My foods and logged +10 points')
+    else:
+        messages.success(request, 'Saved to My foods.')
+    return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+
+
+@fuel_member_required
+@require_POST
+def fuel_recipe_create(request):
+    """Create Recipe from ingredient rows (name/grams/macros per row)."""
+    member = request.user.member
+    today = date.today()
+    selected_date = _parse_meal_date(request, today)
+    name = (request.POST.get('name') or '').strip()[:200]
+    servings = _parse_float(request.POST.get('servings'), default=1) or 1
+    names = request.POST.getlist('ing_name')
+    if not name or not any((n or '').strip() for n in names):
+        messages.error(request, 'Give the recipe a name and at least one ingredient.')
+        return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+    recipe = FuelRecipe.objects.create(
+        member=member, name=name, servings=max(0.25, servings))
+
+    def _col(key, i):
+        values = request.POST.getlist(key)
+        return max(0.0, _parse_float(values[i])) if i < len(values) else 0.0
+
+    for i, raw in enumerate(names):
+        ing_name = (raw or '').strip()[:200]
+        if not ing_name:
+            continue
+        FuelRecipeIngredient.objects.create(
+            recipe=recipe, name=ing_name,
+            grams=_col('ing_grams', i) or None,
+            calories=_col('ing_calories', i), protein_g=_col('ing_protein', i),
+            carbs_g=_col('ing_carbs', i), fat_g=_col('ing_fat', i))
+    messages.success(request, 'Recipe saved — log a serving any time.')
+    return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+
+
+@fuel_member_required
+@require_POST
+def fuel_recipe_log(request, recipe_id):
+    member = request.user.member
+    today = date.today()
+    selected_date = _parse_meal_date(request, today)
+    recipe = get_object_or_404(FuelRecipe, pk=recipe_id, member=member)
+    servings = _parse_float(request.POST.get('servings'), default=1) or 1
+    per = recipe.per_serving()
+    FuelMeal.objects.create(
+        member=member, date=selected_date,
+        meal_type=_parse_meal_type(request),
+        food_name=recipe.name if servings == 1
+        else '%s (%s servings)' % (recipe.name, '%g' % servings),
+        calories=round(per['calories'] * servings),
+        protein_g=round(per['protein'] * servings, 1),
+        carbs_g=round(per['carbs'] * servings, 1),
+        fat_g=round(per['fat'] * servings, 1),
+        source='recipe')
+    messages.success(request, 'Recipe logged +10 points')
+    return redirect(f"/members/nutrition/?date={selected_date.isoformat()}")
+
+
+@fuel_member_required
+def fuel_oura_connect(request):
+    """Start Oura OAuth2 for this member's own Oura account."""
+    if not oura_api.configured():
+        messages.error(request, 'Oura connection is not set up on the site yet.')
+        return redirect('/members/nutrition/')
+    url, state = oura_api.authorize_url(request)
+    request.session['oura_oauth_state'] = state
+    return redirect(url)
+
+
+@fuel_member_required
+def fuel_oura_callback(request):
+    member = request.user.member
+    expected = request.session.pop('oura_oauth_state', None)
+    if not expected or request.GET.get('state') != expected:
+        messages.error(request, 'Oura connection was not completed. Please try again.')
+        return redirect('/members/nutrition/')
+    code = request.GET.get('code')
+    if not code:
+        messages.error(request, 'Oura connection was cancelled.')
+        return redirect('/members/nutrition/')
+    try:
+        oura_api.exchange_code(request, member, code)
+    except Exception:
+        messages.error(request, 'Oura connection failed. Please try again.')
+        return redirect('/members/nutrition/')
+    ok, error = oura_api.sync_member(member)
+    if ok:
+        messages.success(request, 'Oura connected — steps, sleep and readiness are in Fuel.')
+    else:
+        messages.warning(request, 'Oura connected, but sync needs another try: ' + error)
+    return redirect('/members/nutrition/')
+
+
+@fuel_member_required
+@require_POST
+def fuel_oura_sync(request):
+    ok, error = oura_api.sync_member(request.user.member)
+    if ok:
+        messages.success(request, 'Oura synced.')
+    else:
+        messages.error(request, error)
+    return redirect('/members/nutrition/')
+
+
+@fuel_member_required
+@require_POST
+def fuel_oura_disconnect(request):
+    OuraConnection.objects.filter(member=request.user.member).delete()
+    messages.success(request, 'Oura disconnected. Past Oura days stay in Fuel.')
+    return redirect('/members/nutrition/')

@@ -514,3 +514,144 @@ FOOD_TABLE_SEED = [
     ('Peanut butter', 588, 25.0, 22.0, 50.0, 'Nuts & fats'),
     ('Olive oil', 884, 0.0, 0.0, 100.0, 'Nuts & fats'),
 ]
+
+
+# ---------------------------------------------------------------------------
+# Voice food entry + recent foods (Dec 2026, Lose It-inspired).
+# "one egg", "two bananas", "150 grams chicken breast", "half an avocado".
+# The parse only PROPOSES a food; the confirm screen is what logs it.
+# ---------------------------------------------------------------------------
+
+import re as _re
+
+_NUMBER_WORDS = {
+    'a': 1, 'an': 1, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
+    'six': 6, 'seven': 7, 'eight': 8, 'nine': 9, 'ten': 10, 'eleven': 11,
+    'twelve': 12, 'half': 0.5, 'quarter': 0.25,
+}
+
+# Spoken name -> (food-table base name, grams in one typical piece/serving).
+_VOICE_ALIASES = {
+    'egg': ('Eggs, whole', 50), 'eggs': ('Eggs, whole', 50),
+    'egg white': ('Egg whites', 33), 'egg whites': ('Egg whites', 33),
+    'banana': ('Banana', 118), 'apple': ('Apple', 182),
+    'avocado': ('Avocado', 150),
+    'chicken breast': ('Chicken breast, cooked', 150),
+    'chicken': ('Chicken breast, cooked', 150),
+    'salmon': ('Salmon, cooked', 150), 'tuna': ('Tuna, canned in water', 120),
+    'rice': ('Cooked rice (white)', 180), 'pasta': ('Cooked pasta', 180),
+    'oats': ('Oats, dry', 40), 'oatmeal': ('Oats, dry', 40),
+    'bread': ('Whole wheat bread', 30), 'toast': ('Whole wheat bread', 30),
+    'yogurt': ('Greek yogurt 2%', 170), 'greek yogurt': ('Greek yogurt 2%', 170),
+    'cottage cheese': ('Cottage cheese, low fat', 150),
+    'milk': ('Milk 2%', 240), 'cheese': ('Mozzarella, part skim', 30),
+    'tofu': ('Tofu', 120), 'hummus': ('Hummus', 60),
+    'protein shake': ('Protein powder (whey, dry)', 30),
+    'protein powder': ('Protein powder (whey, dry)', 30),
+    'almonds': ('Almonds', 30), 'peanut butter': ('Peanut butter', 32),
+    'broccoli': ('Broccoli, cooked', 150),
+    'sweet potato': ('Sweet potato, cooked', 150),
+    'quinoa': ('Quinoa, cooked', 180),
+    'turkey': ('Turkey breast, cooked', 150),
+    'beef': ('Ground beef 90/10, cooked', 150),
+}
+
+_UNIT_GRAMS = {'g': 1, 'gram': 1, 'grams': 1, 'kg': 1000, 'kilogram': 1000,
+               'kilograms': 1000, 'oz': 28.35, 'ounce': 28.35, 'ounces': 28.35,
+               'cup': 240, 'cups': 240, 'tablespoon': 15, 'tablespoons': 15,
+               'tbsp': 15, 'teaspoon': 5, 'teaspoons': 5, 'tsp': 5}
+
+
+def parse_voice_food(member, transcript):
+    """Parse a spoken food into a confirmable proposal, or None.
+
+    Returns {'name', 'grams', 'calories', 'protein', 'carbs', 'fat',
+    'quantity', 'transcript', 'matched'} where matched is 'custom',
+    'table' or 'estimate' (unknown food: zero macros, user fills them in).
+    """
+    text = ' '.join((transcript or '').lower().replace(',', '.').split())
+    text = _re.sub(r'^(i (ate|had|drank)|log|add)\s+', '', text).strip(' .')
+    if not text:
+        return None
+
+    quantity = None
+    grams = None
+    m = _re.match(r'^(\d+(?:\.\d+)?)\s*(kg|kilograms?|grams?|g|oz|ounces?|'
+                  r'cups?|tablespoons?|tbsp|teaspoons?|tsp)\b\s*(?:of\s+)?(.*)$', text)
+    if m:
+        grams = float(m.group(1)) * _UNIT_GRAMS[m.group(2)]
+        text = m.group(3).strip()
+    else:
+        m = _re.match(r'^(\d+(?:\.\d+)?)\s+(.*)$', text)
+        if m:
+            quantity = float(m.group(1))
+            text = m.group(2).strip()
+        else:
+            first, _, rest = text.partition(' ')
+            if first in _NUMBER_WORDS and rest:
+                quantity = _NUMBER_WORDS[first]
+                text = rest.strip()
+    text = _re.sub(r'^(of|a|an|the)\s+', '', text).strip()
+
+    # 1) The member's own foods win.
+    if member is not None:
+        from .models import FuelCustomFood
+        for food in FuelCustomFood.objects.filter(member=member):
+            if food.name.lower() in text or text in food.name.lower():
+                qty = quantity or 1
+                return {'name': food.name, 'grams': None, 'quantity': qty,
+                        'calories': round(food.calories * qty),
+                        'protein': round(food.protein_g * qty, 1),
+                        'carbs': round(food.carbs_g * qty, 1),
+                        'fat': round(food.fat_g * qty, 1),
+                        'transcript': transcript, 'matched': 'custom'}
+
+    # 2) Aliases with a typical piece size, then the shared food table.
+    alias = _VOICE_ALIASES.get(text)
+    if alias is None:  # singular/plural tolerance
+        alias = _VOICE_ALIASES.get(text.rstrip('s'))
+    item = None
+    piece_grams = None
+    if alias:
+        from .models import FoodItem
+        item = FoodItem.objects.filter(name=alias[0]).first()
+        piece_grams = alias[1]
+    if item is None:
+        item = match_food_item(text)
+    if item is not None:
+        if grams is None:
+            grams = (quantity or 1) * (piece_grams or 100)
+        macros = item.macros_for(grams)
+        return {'name': item.name, 'grams': round(grams),
+                'quantity': quantity or 1,
+                'calories': macros['calories'], 'protein': macros['protein'],
+                'carbs': macros['carbs'], 'fat': macros['fat'],
+                'transcript': transcript, 'matched': 'table'}
+
+    # 3) Unknown food: propose the name, macros left for the user.
+    return {'name': text.title(), 'grams': round(grams) if grams else None,
+            'quantity': quantity or 1, 'calories': 0, 'protein': 0,
+            'carbs': 0, 'fat': 0, 'transcript': transcript,
+            'matched': 'estimate'}
+
+
+def recent_foods(member, limit=8):
+    """Most recently logged distinct foods, newest first (one-tap re-add)."""
+    from .models import FuelMeal
+    seen, out = set(), []
+    meals = (FuelMeal.objects.filter(member=member)
+             .order_by('-created_at')[:200])
+    for meal in meals:
+        key = meal.food_name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({
+            'name': meal.food_name, 'grams': meal.grams,
+            'calories': meal.calories, 'protein': meal.protein_g,
+            'carbs': meal.carbs_g, 'fat': meal.fat_g,
+            'last_date': meal.date,
+        })
+        if len(out) >= limit:
+            break
+    return out

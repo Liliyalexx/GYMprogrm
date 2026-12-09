@@ -46,6 +46,14 @@ urlpatterns = [
     path('nutrition/milestone/<int:pk>/dismiss/', fuel_views.fuel_dismiss_milestone, name='fuel_dismiss_milestone'),
     path('nutrition/history/', fuel_views.fuel_history, name='fuel_history'),
     path('nutrition/profile/', fuel_views.fuel_profile, name='fuel_profile'),
+    path('nutrition/voice/parse/', fuel_views.fuel_voice_parse, name='fuel_voice_parse'),
+    path('nutrition/my-foods/create/', fuel_views.fuel_custom_food_create, name='fuel_custom_food_create'),
+    path('nutrition/recipes/create/', fuel_views.fuel_recipe_create, name='fuel_recipe_create'),
+    path('nutrition/recipes/<int:recipe_id>/log/', fuel_views.fuel_recipe_log, name='fuel_recipe_log'),
+    path('nutrition/oura/connect/', fuel_views.fuel_oura_connect, name='fuel_oura_connect'),
+    path('nutrition/oura/callback/', fuel_views.fuel_oura_callback, name='fuel_oura_callback'),
+    path('nutrition/oura/sync/', fuel_views.fuel_oura_sync, name='fuel_oura_sync'),
+    path('nutrition/oura/disconnect/', fuel_views.fuel_oura_disconnect, name='fuel_oura_disconnect'),
 
     # Progress
     path('progress/', views.progress, name='progress'),

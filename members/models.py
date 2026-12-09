@@ -301,6 +301,11 @@ class FuelMeal(models.Model):
         ('manual', 'Manual entry'),
         ('barcode', 'Barcode scan'),
         ('photo_ai', 'Photo (AI)'),
+        ('voice', 'Voice entry'),
+        ('custom', 'My food'),
+        ('recipe', 'Recipe'),
+        ('quick', 'Quick calories'),
+        ('recent', 'Recent food'),
     ]
 
     member = models.ForeignKey(
@@ -371,3 +376,111 @@ class FuelMilestone(models.Model):
 
     def __str__(self):
         return f'{self.member.name} — {self.kg_level} kg'
+
+
+# ---------------------------------------------------------------------------
+# Fuel extras (Dec 2026, Lose It-inspired): my foods, recipes, Oura.
+# ---------------------------------------------------------------------------
+
+class FuelCustomFood(models.Model):
+    """A member's own food ("Create New Food"): macros for one serving."""
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_custom_foods')
+    name = models.CharField(max_length=200)
+    serving_label = models.CharField(max_length=60, blank=True, default='1 serving')
+    calories = models.FloatField(default=0)
+    protein_g = models.FloatField(default=0)
+    carbs_g = models.FloatField(default=0)
+    fat_g = models.FloatField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(fields=['member', 'name'],
+                                    name='unique_fuel_custom_food'),
+        ]
+
+    def __str__(self):
+        return f'{self.name} — {self.member.name}'
+
+
+class FuelRecipe(models.Model):
+    """A member's recipe: ingredients with macros, logged per serving."""
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='fuel_recipes')
+    name = models.CharField(max_length=200)
+    servings = models.FloatField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return f'{self.name} — {self.member.name}'
+
+    def totals(self):
+        items = list(self.ingredients.all())
+        return {
+            'calories': sum(i.calories for i in items),
+            'protein': sum(i.protein_g for i in items),
+            'carbs': sum(i.carbs_g for i in items),
+            'fat': sum(i.fat_g for i in items),
+        }
+
+    def per_serving(self):
+        servings = self.servings or 1
+        return {k: round(v / servings, 1) for k, v in self.totals().items()}
+
+
+class FuelRecipeIngredient(models.Model):
+    recipe = models.ForeignKey(
+        FuelRecipe, on_delete=models.CASCADE, related_name='ingredients')
+    name = models.CharField(max_length=200)
+    grams = models.FloatField(null=True, blank=True)
+    calories = models.FloatField(default=0)
+    protein_g = models.FloatField(default=0)
+    carbs_g = models.FloatField(default=0)
+    fat_g = models.FloatField(default=0)
+
+    def __str__(self):
+        return f'{self.name} in {self.recipe.name}'
+
+
+class OuraConnection(models.Model):
+    """One member's Oura OAuth2 connection. Tokens live server-side only:
+    never rendered into templates, never logged."""
+    member = models.OneToOneField(
+        IndependentMember, on_delete=models.CASCADE, related_name='oura_connection')
+    access_token = models.TextField()
+    refresh_token = models.TextField(blank=True)
+    scope = models.CharField(max_length=300, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    connected_at = models.DateTimeField(auto_now_add=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f'Oura — {self.member.name}'
+
+
+class OuraDay(models.Model):
+    """Cached Oura daily summary shown in Fuel (steps/sleep/readiness)."""
+    member = models.ForeignKey(
+        IndependentMember, on_delete=models.CASCADE, related_name='oura_days')
+    date = models.DateField()
+    steps = models.IntegerField(null=True, blank=True)
+    sleep_minutes = models.IntegerField(null=True, blank=True)
+    sleep_score = models.IntegerField(null=True, blank=True)
+    readiness_score = models.IntegerField(null=True, blank=True)
+    workouts = models.JSONField(default=list)  # [{activity, minutes, calories}]
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date']
+        constraints = [
+            models.UniqueConstraint(fields=['member', 'date'],
+                                    name='unique_oura_day'),
+        ]
+
+    def __str__(self):
+        return f'Oura {self.member.name} — {self.date}'

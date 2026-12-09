@@ -181,6 +181,11 @@ RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '')
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 
+# Oura Ring (Fuel) — OAuth app credentials; empty until the owner creates
+# the app at cloud.ouraring.com and sets these on Railway.
+OURA_CLIENT_ID = os.environ.get('OURA_CLIENT_ID', '')
+OURA_CLIENT_SECRET = os.environ.get('OURA_CLIENT_SECRET', '')
+
 # Email — use Resend SMTP when API key is set, otherwise console
 if RESEND_API_KEY:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'

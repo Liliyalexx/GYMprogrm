@@ -5,6 +5,7 @@ Never reveals being AI.
 """
 import base64
 import json
+import logging
 import mimetypes
 
 import anthropic
@@ -12,6 +13,8 @@ import openai as openai_lib
 from django.conf import settings
 from django.core.files.base import ContentFile
 from json_repair import repair_json
+
+logger = logging.getLogger(__name__)
 
 def _find_json_extent(text: str, start: int) -> int | None:
     """Walk from `start` (a '{') and return the index of its matching '}'."""
@@ -428,21 +431,34 @@ MEAL_PHOTO_SYSTEM = (
 
 
 def _resize_for_vision(image_bytes, media_type):
-    """Downscale to max 1024px on the long side so the call stays cheap.
+    """Normalise any phone photo to a <=1024px JPEG for the vision call.
 
-    Falls back to the original bytes when Pillow cannot read the image.
+    iPhone photos are usually HEIC, which Claude rejects and Pillow alone
+    cannot read — that silently broke photo recognition for camera shots.
+    pillow-heif (when installed) teaches Pillow HEIC/HEIF; EXIF rotation
+    is applied so sideways plates arrive upright. Returns (bytes, mime);
+    mime stays the original only when conversion truly failed, and the
+    caller then reports a readable error instead of a generic one.
     """
     try:
         import io
-        from PIL import Image
+        try:
+            from pillow_heif import register_heif_opener
+            register_heif_opener()
+        except Exception:
+            pass
+        from PIL import Image, ImageOps
         img = Image.open(io.BytesIO(image_bytes))
+        img = ImageOps.exif_transpose(img)
         img.thumbnail((1024, 1024))
-        if img.mode in ('RGBA', 'LA', 'P'):
+        if img.mode != 'RGB':
             img = img.convert('RGB')
         buf = io.BytesIO()
         img.save(buf, format='JPEG', quality=85)
         return buf.getvalue(), 'image/jpeg'
     except Exception:
+        logger.warning('meal photo: could not convert %s (%s bytes)',
+                       media_type, len(image_bytes or b''))
         return image_bytes, media_type
 
 
@@ -507,6 +523,10 @@ def analyse_meal_photo(image_bytes, media_type='image/jpeg'):
     """
     try:
         data, mime = _resize_for_vision(image_bytes, media_type)
+        if mime not in ('image/jpeg', 'image/png', 'image/webp', 'image/gif'):
+            return {'items': [], 'error': (
+                'This photo format (%s) could not be read. Please add the '
+                'meal manually, or pick the photo from your gallery.' % mime)}
         b64 = base64.standard_b64encode(data).decode('utf-8')
         resp = _client().messages.create(
             model='claude-sonnet-4-6',
@@ -524,5 +544,9 @@ def analyse_meal_photo(image_bytes, media_type='image/jpeg'):
             return {'items': [], 'error': 'The photo could not be read. Please add the meal manually.'}
         return {'items': _clean_meal_items(parsed), 'error': None}
     except Exception:
+        # Log the failure class/message (never the key or the photo) so a
+        # Railway log line shows WHY recognition failed: bad key, quota,
+        # unsupported image, network...
+        logger.exception('meal photo recognition failed')
         return {'items': [],
                 'error': 'Photo recognition is unavailable right now. Please add the meal manually.'}

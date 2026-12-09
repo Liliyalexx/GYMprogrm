@@ -152,6 +152,22 @@
   .checkbox-row input { width: 18px; height: 18px; accent-color: var(--fuel-accent); }
   .barcode-result { background: var(--fuel-green-bg); border: 1px solid var(--fuel-green-line); border-radius: 12px; padding: .75rem .9rem; margin-top: .6rem; font-size: .85rem; line-height: 1.5; color: var(--fuel-body); display: none; }
   .barcode-result .nutri-badge { display: inline-block; font-weight: 800; font-size: 1rem; color: #fff; border-radius: 8px; padding: .1rem .55rem; margin-right: .4rem; }
+  .tab-row { flex-wrap: wrap; }
+  .tab-btn { min-width: 30%; }
+  .recent-row { display: flex; align-items: center; gap: .6rem; padding: .55rem 0; border-bottom: 1px solid var(--fuel-line); }
+  .recent-row:last-child { border-bottom: none; }
+  .recent-info { flex: 1; min-width: 0; }
+  .recent-name { font-weight: 700; color: var(--fuel-ink); font-size: .9rem; }
+  .recent-meta { font-size: .75rem; color: var(--fuel-muted); font-variant-numeric: tabular-nums; }
+  .add-plus { width: 38px; height: 38px; border-radius: 50%; border: none; background: linear-gradient(135deg, var(--fuel-accent), #E0521E); color: #fff; font-size: 1.25rem; font-weight: 800; cursor: pointer; flex-shrink: 0; }
+  .mic-btn { width: 100%; border: 2px dashed var(--fuel-peach-line); background: var(--fuel-peach); color: var(--fuel-accent-tx); border-radius: 12px; padding: 1rem; font-weight: 800; font-size: 1rem; cursor: pointer; font-family: inherit; }
+  .mic-btn.listening { border-color: var(--fuel-accent); background: #FFE3D3; }
+  .hint { font-size: .8rem; color: var(--fuel-muted); margin-top: .35rem; }
+  .oura-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; text-align: center; margin-bottom: .8rem; }
+  .oura-num { font-size: 1.15rem; font-weight: 800; color: var(--fuel-ink); font-variant-numeric: tabular-nums; }
+  .oura-lab { font-size: .68rem; color: var(--fuel-muted); text-transform: uppercase; letter-spacing: .05em; }
+  .btn-row { display: flex; gap: .5rem; }
+  .btn-row > * { flex: 1; }
   .barcode-error { background: #FDECEA; border: 1px solid #F5C6C2; color: var(--fuel-danger); border-radius: 12px; padding: .75rem .9rem; margin-top: .6rem; font-size: .85rem; display: none; }
   .photo-input { font-size: .82rem; color: var(--fuel-muted); }
 
@@ -379,9 +395,11 @@
 
         <div class="tab-row">
           <button type="button" class="tab-btn active" data-tab="food_table">Food table</button>
-          <button type="button" class="tab-btn" data-tab="manual">Manual</button>
+          <button type="button" class="tab-btn" data-tab="recent">Recent</button>
+          <button type="button" class="tab-btn" data-tab="voice">🎤 Voice</button>
+          <button type="button" class="tab-btn" data-tab="photo">📷 Photo</button>
           <button type="button" class="tab-btn" data-tab="barcode">Barcode</button>
-          <button type="button" class="tab-btn" data-tab="photo">Photo</button>
+          <button type="button" class="tab-btn" data-tab="manual">Manual</button>
         </div>
 
         <!-- Food table -->
@@ -398,6 +416,52 @@
             <div>
               <label>Portion (grams)</label>
               <input type="number" name="grams" min="1" max="2000" step="1" placeholder="e.g. 150">
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent foods: one tap re-adds (meal slot from the top selector) -->
+        <div class="form-section" id="tab-recent">
+          {% if recent_foods %}
+            {% for r in recent_foods %}
+            <div class="recent-row">
+              <div class="recent-info">
+                <div class="recent-name">{{ r.name }}</div>
+                <div class="recent-meta">{{ r.calories|floatformat:0 }} kcal · {{ r.protein|floatformat:0 }}g protein{% if r.grams %} · {{ r.grams|floatformat:0 }}g{% endif %}</div>
+              </div>
+              <button type="button" class="add-plus recent-add" aria-label="Add {{ r.name }}"
+                      data-name="{{ r.name }}" data-grams="{{ r.grams|default:'' }}"
+                      data-calories="{{ r.calories }}" data-protein="{{ r.protein }}"
+                      data-carbs="{{ r.carbs }}" data-fat="{{ r.fat }}">+</button>
+            </div>
+            {% endfor %}
+            <div class="hint">Tap + to log it again in the meal chosen above.</div>
+          {% else %}
+            <div class="hint">Foods you log will appear here for one-tap re-adding.</div>
+          {% endif %}
+        </div>
+
+        <!-- Voice entry: say the food, confirm, log -->
+        <div class="form-section" id="tab-voice">
+          <div class="form-grid">
+            <button type="button" class="mic-btn" id="voice-btn">🎤 Tap and say your food</button>
+            <div class="hint" id="voice-hint">Try: “one egg”, “two bananas”, “150 grams chicken breast”.</div>
+            <div>
+              <label>Or type it</label>
+              <input type="text" id="voice-text" placeholder="e.g. one egg">
+            </div>
+            <button type="button" class="secondary-btn" id="voice-find-btn">Find food</button>
+            <div id="voice-confirm" style="display:none;">
+              <div class="section-label">Is this right? Correct anything, then add.</div>
+              <div class="form-grid">
+                <div><label>Food</label><input type="text" name="name" id="voice-name"></div>
+                <div><label>Portion (grams)</label><input type="number" name="grams" id="voice-grams" min="0" step="1"></div>
+                <div><label>Calories (kcal)</label><input type="number" name="calories" id="voice-cal" min="0" step="1"></div>
+                <div><label>Protein (g)</label><input type="number" name="protein" id="voice-pro" min="0" step="0.1"></div>
+                <div><label>Carbs (g)</label><input type="number" name="carbs" id="voice-carb" min="0" step="0.1"></div>
+                <div><label>Fat (g)</label><input type="number" name="fat" id="voice-fat" min="0" step="0.1"></div>
+              </div>
+              <div class="hint" id="voice-matched"></div>
             </div>
           </div>
         </div>
@@ -455,10 +519,10 @@
         <div class="form-section" id="tab-photo">
           <div class="form-grid">
             <div>
-              <label>Take a photo of your plate</label>
-              <input type="file" name="photo_ai" accept="image/*" capture="environment" class="photo-input">
+              <label>Photo of your plate</label>
+              <input type="file" name="photo_ai" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" class="photo-input">
               <div style="font-size:.8rem; color:var(--fuel-muted); margin-top:.35rem;">
-                Snap your plate — Fuel will recognise the foods and ask you to confirm them before logging.
+                Take a photo or choose one from your gallery — Fuel will recognise the foods and ask you to confirm them before logging.
                 Portions from a photo are estimates: you can correct every gram before it is saved.
               </div>
             </div>
@@ -479,6 +543,146 @@
         <button type="submit" class="submit-btn">Add meal · +10 pts</button>
       </div>
     </form>
+  </div>
+
+
+  <!-- My foods, quick calories, recipes (Lose It-style) -->
+  <div class="card">
+    <div class="section-label">My foods &amp; recipes</div>
+
+    {% if custom_foods %}
+      {% for f in custom_foods %}
+      <div class="recent-row">
+        <div class="recent-info">
+          <div class="recent-name">{{ f.name }}</div>
+          <div class="recent-meta">{{ f.calories|floatformat:0 }} kcal · {{ f.protein_g|floatformat:0 }}g protein · {{ f.serving_label }}</div>
+        </div>
+        <form method="post" action="{% url 'members:fuel_add_meal' %}">
+          {% csrf_token %}
+          <input type="hidden" name="date" value="{{ selected_date }}">
+          <input type="hidden" name="source" value="custom">
+          <input type="hidden" name="meal_type" value="snack" class="sync-meal-type">
+          <input type="hidden" name="name" value="{{ f.name }}">
+          <input type="hidden" name="calories" value="{{ f.calories }}">
+          <input type="hidden" name="protein" value="{{ f.protein_g }}">
+          <input type="hidden" name="carbs" value="{{ f.carbs_g }}">
+          <input type="hidden" name="fat" value="{{ f.fat_g }}">
+          <button type="submit" class="add-plus" aria-label="Log {{ f.name }}">+</button>
+        </form>
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    {% if recipes %}
+      {% for r in recipes %}
+      <div class="recent-row">
+        <div class="recent-info">
+          <div class="recent-name">🍳 {{ r.name }}</div>
+          <div class="recent-meta">{{ r.per_serving.calories|floatformat:0 }} kcal · {{ r.per_serving.protein|floatformat:0 }}g protein per serving ({{ r.servings|floatformat:"-1" }} servings)</div>
+        </div>
+        <form method="post" action="{% url 'members:fuel_recipe_log' r.id %}" style="display:flex; gap:.4rem; align-items:center;">
+          {% csrf_token %}
+          <input type="hidden" name="date" value="{{ selected_date }}">
+          <input type="hidden" name="meal_type" value="lunch" class="sync-meal-type">
+          <input type="text" name="servings" value="1" inputmode="decimal" aria-label="Servings"
+                 style="width:52px; background:#FDFBF8; border:1px solid #E3DACA; border-radius:10px; padding:.45rem; text-align:center; font-family:inherit;">
+          <button type="submit" class="add-plus" aria-label="Log {{ r.name }}">+</button>
+        </form>
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    <details style="margin-top:.9rem;">
+      <summary style="font-weight:700; color:var(--fuel-accent-tx); cursor:pointer;">+ Create new food</summary>
+      <form method="post" action="{% url 'members:fuel_custom_food_create' %}" style="margin-top:.7rem;">
+        {% csrf_token %}
+        <input type="hidden" name="date" value="{{ selected_date }}">
+        <input type="hidden" name="meal_type" value="snack" class="sync-meal-type">
+        <div class="form-grid">
+          <div><label>Food name</label><input type="text" name="name" placeholder="e.g. Mom's soup" required></div>
+          <div><label>Serving</label><input type="text" name="serving_label" placeholder="1 bowl"></div>
+          <div><label>Calories (kcal)</label><input type="number" name="calories" min="0" step="1" placeholder="e.g. 320"></div>
+          <div><label>Protein (g)</label><input type="number" name="protein" min="0" step="0.1"></div>
+          <div><label>Carbs (g)</label><input type="number" name="carbs" min="0" step="0.1"></div>
+          <div><label>Fat (g)</label><input type="number" name="fat" min="0" step="0.1"></div>
+          <label class="checkbox-row"><input type="checkbox" name="log_now" value="1" checked> Log it now too</label>
+          <button type="submit" class="submit-btn">Save my food</button>
+        </div>
+      </form>
+    </details>
+
+    <details style="margin-top:.9rem;">
+      <summary style="font-weight:700; color:var(--fuel-accent-tx); cursor:pointer;">+ Add calories (quick)</summary>
+      <form method="post" action="{% url 'members:fuel_add_meal' %}" style="margin-top:.7rem;">
+        {% csrf_token %}
+        <input type="hidden" name="date" value="{{ selected_date }}">
+        <input type="hidden" name="source" value="quick">
+        <input type="hidden" name="meal_type" value="snack" class="sync-meal-type">
+        <div class="form-grid">
+          <div><label>Name (optional)</label><input type="text" name="name" placeholder="e.g. Birthday cake at work"></div>
+          <div><label>Calories (kcal)</label><input type="number" name="calories" min="0" step="1" placeholder="e.g. 250" required></div>
+          <div><label>Protein (g, optional)</label><input type="number" name="protein" min="0" step="0.1"></div>
+          <div><label>Carbs (g, optional)</label><input type="number" name="carbs" min="0" step="0.1"></div>
+          <div><label>Fat (g, optional)</label><input type="number" name="fat" min="0" step="0.1"></div>
+          <button type="submit" class="submit-btn">Add calories · +10 pts</button>
+        </div>
+      </form>
+    </details>
+
+    <details style="margin-top:.9rem;">
+      <summary style="font-weight:700; color:var(--fuel-accent-tx); cursor:pointer;">+ Create recipe</summary>
+      <form method="post" action="{% url 'members:fuel_recipe_create' %}" style="margin-top:.7rem;">
+        {% csrf_token %}
+        <input type="hidden" name="date" value="{{ selected_date }}">
+        <div class="form-grid">
+          <div><label>Recipe name</label><input type="text" name="name" placeholder="e.g. Chicken soup" required></div>
+          <div><label>Servings in the whole recipe</label><input type="text" name="servings" value="4" inputmode="decimal"></div>
+          <div class="hint">Ingredients — name, grams, then macros for that amount. Leave rows empty if you need fewer.</div>
+          {% for i in "12345" %}
+          <div style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr; gap:.4rem;">
+            <input type="text" name="ing_name" placeholder="Ingredient {{ i }}" aria-label="Ingredient name">
+            <input type="number" name="ing_grams" min="0" step="1" placeholder="g" aria-label="Grams">
+            <input type="number" name="ing_calories" min="0" step="1" placeholder="kcal" aria-label="Calories">
+            <input type="number" name="ing_protein" min="0" step="0.1" placeholder="protein g" aria-label="Protein">
+          </div>
+          <input type="hidden" name="ing_carbs" value="0">
+          <input type="hidden" name="ing_fat" value="0">
+          {% endfor %}
+          <button type="submit" class="submit-btn">Save recipe</button>
+        </div>
+      </form>
+    </details>
+  </div>
+
+  <!-- Oura Ring -->
+  <div class="card">
+    <div class="section-label">Oura Ring · steps, sleep, readiness</div>
+    {% if oura_connected %}
+      {% if oura_today %}
+      <div class="oura-grid">
+        <div><div class="oura-num">{{ oura_today.steps|default:"—" }}</div><div class="oura-lab">Steps</div></div>
+        <div><div class="oura-num">{% if oura_today.sleep_minutes %}{{ oura_today.sleep_minutes }} min{% else %}—{% endif %}</div><div class="oura-lab">Sleep{% if oura_today.sleep_score %} · score {{ oura_today.sleep_score }}{% endif %}</div></div>
+        <div><div class="oura-num">{{ oura_today.readiness_score|default:"—" }}</div><div class="oura-lab">Readiness</div></div>
+      </div>
+      {% if oura_today.workouts %}
+      <div class="hint" style="margin-bottom:.7rem;">Workouts: {% for w in oura_today.workouts %}{{ w.activity }}{% if w.minutes %} {{ w.minutes }} min{% endif %}{% if w.calories %} · {{ w.calories }} kcal{% endif %}{% if not forloop.last %}; {% endif %}{% endfor %}</div>
+      {% endif %}
+      {% else %}
+      <div class="hint" style="margin-bottom:.7rem;">Connected. No Oura data for this day yet — tap Sync.</div>
+      {% endif %}
+      {% if oura_week %}
+      <div class="hint" style="margin-bottom:.7rem;">This week: {% for d in oura_week %}{{ d.date|date:"D" }} {{ d.steps|default:"—" }} steps{% if not forloop.last %} · {% endif %}{% endfor %}</div>
+      {% endif %}
+      <div class="btn-row">
+        <form method="post" action="{% url 'members:fuel_oura_sync' %}">{% csrf_token %}<button type="submit" class="secondary-btn">Sync Oura</button></form>
+        <form method="post" action="{% url 'members:fuel_oura_disconnect' %}">{% csrf_token %}<button type="submit" class="secondary-btn">Disconnect</button></form>
+      </div>
+    {% elif oura_configured %}
+      <div class="hint" style="margin-bottom:.7rem;">Connect your own Oura account and your steps, sleep and readiness will show here next to your food.</div>
+      <a href="{% url 'members:fuel_oura_connect' %}" class="submit-btn" style="display:block; text-align:center; text-decoration:none;">Connect Oura</a>
+    {% else %}
+      <div class="hint">Oura connection is being set up on the site. Once it is ready, a Connect Oura button will appear here — each person connects their own ring.</div>
+    {% endif %}
   </div>
 
   <!-- Meals by slot -->
@@ -545,8 +749,9 @@
       <div class="form-grid">
         <div>
           <label>Today's weight (kg)</label>
-          <input type="number" name="weight_kg" min="20" max="300" step="0.1"
-                 placeholder="e.g. 61.5" value="{{ today_weight|default:'' }}">
+          <input type="text" name="weight_kg" inputmode="decimal" autocomplete="off"
+                 placeholder="e.g. 57.9" value="{{ today_weight|default:'' }}">
+          <div class="hint">Dot or comma both work — 57.9 or 57,9. Steps of 0.1 kg.</div>
         </div>
         <button type="submit" class="submit-btn">Save weight · +10 pts</button>
       </div>
@@ -577,18 +782,118 @@
     });
   }
 
-  // Add-meal tabs: food table / manual / barcode.
+  // Add-meal tabs. Inputs in inactive tabs are disabled so duplicate
+  // field names (manual vs voice confirm) never shadow each other.
   var tabs = document.querySelectorAll('.tab-btn');
   var source = document.getElementById('meal-source');
+  function activateTab(tab) {
+    tabs.forEach(function(b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+    });
+    document.querySelectorAll('.form-section').forEach(function(sec) {
+      var on = sec.id === 'tab-' + tab;
+      sec.classList.toggle('active', on);
+      sec.querySelectorAll('input, select, textarea').forEach(function(el) {
+        el.disabled = !on;
+      });
+    });
+    source.value = tab;
+  }
   tabs.forEach(function(btn) {
     btn.addEventListener('click', function() {
-      tabs.forEach(function(b) { b.classList.remove('active'); });
-      btn.classList.add('active');
-      document.querySelectorAll('.form-section').forEach(function(s) { s.classList.remove('active'); });
-      document.getElementById('tab-' + btn.getAttribute('data-tab')).classList.add('active');
-      source.value = btn.getAttribute('data-tab');
+      activateTab(btn.getAttribute('data-tab'));
     });
   });
+  activateTab('food_table');
+
+  // Keep quick-log forms (my foods / recipes / quick calories) on the
+  // meal slot chosen in the Add-a-meal selector.
+  var mealSelect = document.querySelector('#meal-form select[name=meal_type]');
+  function syncMealType() {
+    if (!mealSelect) return;
+    document.querySelectorAll('.sync-meal-type').forEach(function(el) {
+      el.value = mealSelect.value;
+    });
+  }
+  if (mealSelect) { mealSelect.addEventListener('change', syncMealType); syncMealType(); }
+
+  // Recent foods: one tap fills the confirm fields and logs.
+  document.querySelectorAll('.recent-add').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      activateTab('voice');
+      document.getElementById('voice-confirm').style.display = 'block';
+      document.getElementById('voice-name').value = btn.getAttribute('data-name');
+      document.getElementById('voice-grams').value = btn.getAttribute('data-grams') || '';
+      document.getElementById('voice-cal').value = btn.getAttribute('data-calories');
+      document.getElementById('voice-pro').value = btn.getAttribute('data-protein');
+      document.getElementById('voice-carb').value = btn.getAttribute('data-carbs');
+      document.getElementById('voice-fat').value = btn.getAttribute('data-fat');
+      source.value = 'recent';
+      document.getElementById('meal-form').submit();
+    });
+  });
+
+  // Voice entry (Web Speech API; typed fallback always available).
+  var voiceBtn = document.getElementById('voice-btn');
+  var voiceText = document.getElementById('voice-text');
+  var voiceHint = document.getElementById('voice-hint');
+  var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function findVoiceFood() {
+    var text = (voiceText.value || '').trim();
+    if (!text) { voiceHint.textContent = 'Say or type the food first, e.g. “one egg”.'; return; }
+    var csrf = document.querySelector('#meal-form input[name=csrfmiddlewaretoken]').value;
+    var body = new URLSearchParams({transcript: text});
+    fetch('{% url "members:fuel_voice_parse" %}', {
+      method: 'POST',
+      headers: {'X-CSRFToken': csrf, 'Content-Type': 'application/x-www-form-urlencoded'},
+      body: body.toString()
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      if (!data.found) { voiceHint.textContent = data.error || 'Could not understand that.'; return; }
+      document.getElementById('voice-confirm').style.display = 'block';
+      document.getElementById('voice-name').value = data.name;
+      document.getElementById('voice-grams').value = data.grams || '';
+      document.getElementById('voice-cal').value = data.calories;
+      document.getElementById('voice-pro').value = data.protein;
+      document.getElementById('voice-carb').value = data.carbs;
+      document.getElementById('voice-fat').value = data.fat;
+      document.getElementById('voice-matched').textContent =
+        data.matched === 'estimate'
+          ? 'New food — fill in the calories and macros, then tap Add meal.'
+          : 'Matched from ' + (data.matched === 'custom' ? 'your foods' : 'the food table') +
+            '. Correct the portion if needed, then tap Add meal.';
+      source.value = 'voice';
+    }).catch(function() {
+      voiceHint.textContent = 'Could not reach the server. Check your connection.';
+    });
+  }
+  var voiceFind = document.getElementById('voice-find-btn');
+  if (voiceFind) voiceFind.addEventListener('click', findVoiceFood);
+  if (voiceBtn) {
+    if (!SpeechRec) {
+      voiceBtn.textContent = '🎤 Voice is not available in this browser — type it below';
+      voiceBtn.disabled = true;
+    } else {
+      voiceBtn.addEventListener('click', function() {
+        var rec = new SpeechRec();
+        rec.lang = 'en-US';
+        rec.interimResults = false;
+        voiceBtn.classList.add('listening');
+        voiceBtn.textContent = '🎤 Listening… say your food';
+        rec.onresult = function(event) {
+          voiceText.value = event.results[0][0].transcript;
+          findVoiceFood();
+        };
+        rec.onerror = function() {
+          voiceHint.textContent = 'Microphone did not work — type the food below instead.';
+        };
+        rec.onend = function() {
+          voiceBtn.classList.remove('listening');
+          voiceBtn.textContent = '🎤 Tap and say your food';
+        };
+        rec.start();
+      });
+    }
+  }
 
   // Barcode lookup (Open Food Facts) + optional camera scan.
   var lookupBtn = document.getElementById('barcode-lookup-btn');

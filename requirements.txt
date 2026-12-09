@@ -31,3 +31,4 @@ typing_extensions==4.15.0
 whitenoise==6.11.0
 django-allauth[socialaccount]==65.15.0
 stripe
+pillow-heif==1.1.1
