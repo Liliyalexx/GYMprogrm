@@ -22,7 +22,8 @@ from .ai import analyse_meal_photo
 from .fuel import (
     DAY_TYPE_LABELS, cheat_status, check_milestones, day_totals, day_type_for,
     fuel_targets, get_fuel_profile, lookup_barcode, match_food_item,
-    milestone_text, points_and_streak, week_bounds, weekly_coach_note,
+    milestone_text, points_and_streak, week_bounds, week_summary,
+    weekly_coach_note,
 )
 from .models import FoodItem, FuelDay, FuelMeal, FuelMilestone, FuelWeight, NutritionLog
 from .views import fuel_member_required
@@ -178,6 +179,7 @@ def fuel_home(request):
         'alex_meals': data['alex_logs'],
         'tips': ' '.join(_tips_for(member, totals, targets, data['meals'])),
         'cheat': cheat,
+        'week_view': week_summary(member, today),
         'cheat_used_this_week': cheat['used'],
         'next_cheat_monday': cheat['week_end'] + timedelta(days=1),
         'weight_chart': bars,

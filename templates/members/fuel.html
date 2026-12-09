@@ -112,6 +112,29 @@
   /* Cheat banner */
   .cheat-banner { background: var(--fuel-green-bg); border: 1px solid var(--fuel-green-line); color: var(--fuel-green); border-radius: 12px; padding: .7rem 1rem; font-size: .85rem; font-weight: 600; margin-bottom: 1rem; }
 
+  /* Week view — Mon-Sun balance + Sunday cheat-meal unlock */
+  .week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: .85rem; }
+  .week-day { display: block; text-align: center; text-decoration: none; border: 1px solid var(--fuel-line); border-radius: 12px; padding: .5rem .1rem .45rem; color: var(--fuel-body); }
+  .week-day.today { border-color: var(--fuel-accent); box-shadow: 0 0 0 1px var(--fuel-accent); }
+  .week-day.sunday { background: var(--fuel-peach); border-color: var(--fuel-peach-line); }
+  .week-day.future { opacity: .45; }
+  .wd-label { font-size: .68rem; font-weight: 700; color: var(--fuel-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .week-day.sunday .wd-label { color: var(--fuel-accent-tx); }
+  .wd-kcal { font-size: .85rem; font-weight: 800; color: var(--fuel-ink); font-variant-numeric: tabular-nums; margin-top: .15rem; }
+  .wd-sub { font-size: .6rem; color: var(--fuel-muted); }
+  .wd-protein { font-size: .7rem; color: var(--fuel-green); font-weight: 700; font-variant-numeric: tabular-nums; min-height: .85rem; }
+  .wd-mark { font-size: .8rem; line-height: 1.1; min-height: .9rem; color: var(--fuel-green); font-weight: 800; }
+  .week-totals { font-size: .85rem; line-height: 1.55; color: var(--fuel-body); }
+  .week-totals b { color: var(--fuel-ink); font-variant-numeric: tabular-nums; }
+  .unlock-row { display: flex; align-items: center; gap: .6rem; margin-top: .85rem; background: var(--fuel-peach); border-radius: 12px; padding: .75rem .95rem; }
+  .unlock-row.unlocked { background: var(--fuel-green-bg); }
+  .unlock-dots { display: flex; gap: 5px; flex-shrink: 0; }
+  .unlock-dots span { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--fuel-peach-line); background: var(--fuel-card); }
+  .unlock-dots span.filled { background: var(--fuel-accent); border-color: var(--fuel-accent); }
+  .unlock-row.unlocked .unlock-dots span.filled { background: var(--fuel-green); border-color: var(--fuel-green); }
+  .unlock-text { font-size: .85rem; line-height: 1.5; color: var(--fuel-body); }
+  .unlock-text b { color: var(--fuel-ink); }
+
   /* Add-meal form */
   .form-grid { display: grid; gap: .7rem; }
   .form-grid label { font-size: .72rem; font-weight: 700; color: var(--fuel-muted); text-transform: uppercase; letter-spacing: .06em; }
@@ -287,6 +310,54 @@
   {% if cheat_used_this_week %}
   <div class="cheat-banner">✓ Cheat meal used this week — your next one is {{ next_cheat_monday|date:"M j" }}.</div>
   {% endif %}
+
+  <!-- Week view: Mon-Sun balance + Sunday cheat-meal unlock -->
+  <div class="card">
+    <div class="section-label">Your week · {{ week_view.week_start|date:"M j" }} – {{ week_view.week_end|date:"M j" }}</div>
+    <div class="week-strip">
+      {% for d in week_view.days %}
+      {% if d.is_future %}
+      <div class="week-day future {% if d.is_sunday %}sunday{% endif %}">
+      {% else %}
+      <a class="week-day {% if d.is_today %}today{% endif %} {% if d.is_sunday %}sunday{% endif %}" href="?date={{ d.date|date:'Y-m-d' }}">
+      {% endif %}
+        <div class="wd-label">{{ d.label }}</div>
+        <div class="wd-kcal">{% if d.logged %}{{ d.calories|floatformat:0 }}{% else %}—{% endif %}</div>
+        <div class="wd-sub">kcal</div>
+        <div class="wd-protein">{% if d.logged %}{{ d.protein|floatformat:0 }}g protein{% endif %}</div>
+        <div class="wd-mark">{% if d.on_plan %}✓{% elif d.is_sunday %}🍰{% elif d.logged %}•{% endif %}</div>
+      {% if d.is_future %}</div>{% else %}</a>{% endif %}
+      {% endfor %}
+    </div>
+    <div class="week-totals">
+      Week so far: <b>{{ week_view.calories|floatformat:0 }} / {{ week_view.calorie_target|floatformat:0 }} kcal</b>
+      · protein <b>{{ week_view.protein|floatformat:0 }} / {{ week_view.protein_target|floatformat:0 }} g</b><br>
+      {% if week_view.balance >= 0 %}
+      You are <b>{{ week_view.balance|floatformat:0 }} kcal under</b> your target for the week so far — steady and on track.
+      {% else %}
+      You are <b>{{ week_view.balance|floatformat:0|cut:"-" }} kcal over</b> your target for the week so far — the week is what counts, one day never ruins it.
+      {% endif %}
+    </div>
+    <div class="unlock-row {% if week_view.unlocked and not week_view.cheat_used %}unlocked{% endif %}">
+      <div class="unlock-dots">
+        {% for filled in week_view.unlock_dots %}<span class="{% if filled %}filled{% endif %}"></span>{% endfor %}
+      </div>
+      <div class="unlock-text">
+        {% if week_view.cheat_used %}
+        <b>Cheat meal enjoyed this week ✓</b> — {{ week_view.on_plan_days }} on-plan day{{ week_view.on_plan_days|pluralize }} Mon–Sat. New week, new Sunday treat from {{ next_cheat_monday|date:"M j" }}.
+        {% elif week_view.is_sunday and week_view.unlocked %}
+        <b>🎉 Cheat meal unlocked!</b> You hit your protein goal on {{ week_view.on_plan_days }} days this week — enjoy something tasty today. Tick “Cheat meal” when you log it.
+        {% elif week_view.is_sunday %}
+        <b>Sunday is here 🍰</b> — {{ week_view.on_plan_days }} on-plan day{{ week_view.on_plan_days|pluralize }} this week, and every one counts. Your cheat meal is still yours if you'd like it today.
+        {% elif week_view.unlocked %}
+        <b>Sunday cheat meal unlocked 🎉</b> — {{ week_view.on_plan_days }} on-plan days already. Keep logging; every day still counts toward your week.
+        {% else %}
+        <b>Sunday cheat meal: {{ week_view.on_plan_days }} of {{ week_view.unlock_threshold }} on-plan days.</b>
+        Eat on plan Mon–Sat — hit your protein goal — and Sunday's treat is yours.
+        {% endif %}
+      </div>
+    </div>
+  </div>
 
   <!-- Add a meal -->
   <div class="card">

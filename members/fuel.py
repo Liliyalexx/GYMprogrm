@@ -152,6 +152,84 @@ def cheat_status(member, day):
 
 
 # ---------------------------------------------------------------------------
+# Week view — Mon-Sun balance + Sunday cheat-meal unlock.
+#
+# A Mon-Sat day counts as "on plan" when meals were logged and protein
+# reached at least 90% of the day's target (the same bar the coach note
+# uses for "great work"; without body data, a logged day counts).
+# CHEAT_UNLOCK_DAYS on-plan days unlock the Sunday cheat meal. The unlock
+# is a reward display only — cheat-meal logging itself is unchanged
+# (still one per week, any day, via the existing checkbox). The week is
+# the unit that counts, never one day: no guilt framing anywhere.
+# ---------------------------------------------------------------------------
+
+CHEAT_UNLOCK_DAYS = 4
+ON_PLAN_PROTEIN_PCT = 0.9
+
+
+def week_summary(member, today=None):
+    """Mon-Sun week balance and cheat-meal unlock progress for the Fuel page."""
+    today = today or date.today()
+    monday, sunday = week_bounds(today)
+    profile = get_fuel_profile(member)
+    days = []
+    on_plan_days = 0
+    week_calories = week_calorie_target = 0
+    week_protein = week_protein_target = 0
+    for i in range(7):
+        day = monday + timedelta(days=i)
+        day_type = day_type_for(member, day)
+        targets = fuel_targets(member, day_type, profile.goal_direction)
+        totals = day_totals(member, day)['totals']
+        logged = totals['calories'] > 0 or totals['protein'] > 0
+        protein_target = targets['protein'] if targets else None
+        on_plan = bool(
+            i < 6 and day <= today and logged
+            and (not protein_target
+                 or totals['protein'] >= protein_target * ON_PLAN_PROTEIN_PCT))
+        if on_plan:
+            on_plan_days += 1
+        if day <= today and targets:
+            week_calories += totals['calories']
+            week_calorie_target += targets['calories']
+            week_protein += totals['protein']
+            week_protein_target += targets['protein']
+        days.append({
+            'date': day,
+            'label': day.strftime('%a'),
+            'day_type': day_type,
+            'calories': totals['calories'],
+            'protein': totals['protein'],
+            'calorie_target': targets['calories'] if targets else None,
+            'protein_target': protein_target,
+            'logged': logged,
+            'on_plan': on_plan,
+            'is_today': day == today,
+            'is_future': day > today,
+            'is_sunday': i == 6,
+        })
+    cheat = cheat_status(member, today)
+    return {
+        'days': days,
+        'week_start': monday,
+        'week_end': sunday,
+        'on_plan_days': on_plan_days,
+        'unlock_threshold': CHEAT_UNLOCK_DAYS,
+        'unlock_dots': [n < on_plan_days for n in range(CHEAT_UNLOCK_DAYS)],
+        'unlocked': on_plan_days >= CHEAT_UNLOCK_DAYS,
+        'is_sunday': today == sunday,
+        'cheat_used': cheat['used'],
+        'cheat_dish': cheat['dish'],
+        'calories': week_calories,
+        'calorie_target': week_calorie_target,
+        'protein': week_protein,
+        'protein_target': week_protein_target,
+        # Positive = under the week's calorie target so far.
+        'balance': week_calorie_target - week_calories,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Points + streak. Points are computed, never stored:
 #   +10 per logged meal, +10 per weigh-in day,
 #   +20 bonus per fully logged day (breakfast + lunch + dinner present).
